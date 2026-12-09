@@ -8,6 +8,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -94,6 +96,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
@@ -127,6 +130,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -251,6 +255,7 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import projectcommon.error.Playability
 import projectcommon.error.errorCode
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
@@ -459,6 +464,7 @@ fun NowPlayingScreen(
         onDispose {
             graph.pip.videoFullscreen.value = false
             graph.videoFillScreen.value = false
+            graph.videoZoomScale.value = null
         }
     }
     val status by coordinator.player.status.collectAsStateWithLifecycle()
@@ -656,47 +662,89 @@ private fun VideoOnlyNowPlaying(
     SideEffect { VideoOverlayNative.armed = true }
     LaunchedEffect(Unit) { VideoOverlayNative.show() }
     DisposableEffect(Unit) {
-        onDispose { graph.videoFillScreen.value = false }
+        onDispose {
+            graph.videoFillScreen.value = false
+            graph.videoZoomScale.value = null
+        }
     }
     val rotation by graph.videoRotation
     val fillScreen by graph.videoFillScreen
+    val zoomScale by graph.videoZoomScale
+    var pinching by remember { mutableStateOf(false) }
     var controlsStrip by remember { mutableStateOf<Dp?>(null) }
+    val audioOnly = showsAudioOnly(player)
     // Out here: the overlay leaves composition while hidden, and a reload on every show pops the button in late.
     val sponsorBlock = rememberSponsorBlockState(coordinator)
-    Box(Modifier.fillMaxSize()) {
-        PlayerSurfaceHole(
-            player,
-            graph.playerSurface,
-            current?.displayThumbnailUrl,
-            Modifier.fillMaxSize(),
-            fill = fillScreen,
-            settings = graph.settings,
-        )
-        VideoOverlayHost(
-            Modifier.fillMaxSize().then(if (fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars)),
-        ) {
-            BufferingIndicator(status)
-            AutoHidingOverlay {
-                VideoOnlyControls(
-                    coordinator, status, { progress }, current,
-                    sponsorBlock = sponsorBlock,
-                    fullscreen = fullscreen,
-                    fillScreen = fillScreen,
-                    onToggleFill = { graph.videoFillScreen.value = !graph.videoFillScreen.value },
-                    rotation = rotation,
-                    onSelectRotation = if (fullscreen && rotationLockSupported) {
-                        { graph.videoRotation.value = it }
-                    } else {
-                        null
-                    },
-                    onToggleFullscreen = onToggleFullscreen,
-                    onShowQueue = onShowQueue,
-                    onClose = onClose,
-                    onStripHeight = { controlsStrip = it },
-                )
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val ratio = status.videoSize?.aspectRatio?.takeIf { it > 0f } ?: (16f / 9f)
+        val coverScale = (
+            if (maxWidth > 0.dp && maxHeight > 0.dp) {
+                val parentRatio = maxWidth / maxHeight
+                if (parentRatio <= ratio) (maxHeight * ratio) / maxWidth else maxWidth / (maxHeight * ratio)
+            } else {
+                1f
             }
-            status.error?.let { PlaybackErrorText(graph, it, VideoOverlayNative.showing, controlsStrip) }
-            PlayerCaptionOverlay(graph, graph.player, VideoOverlayNative.showing, fill = fillScreen, controlsStrip = controlsStrip)
+            ).coerceAtLeast(1f)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .pinchToZoomVideo(
+                    enabled = platformUsesTouch && !desktopLayoutHole && !audioOnly,
+                    coverScale = coverScale,
+                    fillState = graph.videoFillScreen,
+                    zoomState = graph.videoZoomScale,
+                    onPinchingChange = { pinching = it },
+                ),
+        ) {
+            PlayerSurfaceHole(
+                player,
+                graph.playerSurface,
+                current?.displayThumbnailUrl,
+                Modifier.fillMaxSize(),
+                fill = fillScreen,
+                zoom = zoomScale,
+                settings = graph.settings,
+            )
+            VideoOverlayHost(
+                Modifier.fillMaxSize().then(if (fullscreen) Modifier else Modifier.windowInsetsPadding(WindowInsets.navigationBars)),
+            ) {
+                BufferingIndicator(status)
+                AutoHidingOverlay {
+                    VideoOnlyControls(
+                        coordinator, status, { progress }, current,
+                        sponsorBlock = sponsorBlock,
+                        fullscreen = fullscreen,
+                        fillScreen = fillScreen,
+                        onToggleFill = {
+                            graph.videoZoomScale.value = null
+                            graph.videoFillScreen.value = !graph.videoFillScreen.value
+                        },
+                        rotation = rotation,
+                        onSelectRotation = if (fullscreen && rotationLockSupported) {
+                            { graph.videoRotation.value = it }
+                        } else {
+                            null
+                        },
+                        onToggleFullscreen = onToggleFullscreen,
+                        onShowQueue = onShowQueue,
+                        onClose = onClose,
+                        onStripHeight = { controlsStrip = it },
+                    )
+                }
+                if (pinching) {
+                    val pct = ((zoomScale ?: if (fillScreen) coverScale else 1f) * 100).roundToInt()
+                    Text(
+                        "$pct%",
+                        style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White),
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
+                status.error?.let { PlaybackErrorText(graph, it, VideoOverlayNative.showing, controlsStrip) }
+                PlayerCaptionOverlay(graph, graph.player, VideoOverlayNative.showing, fill = fillScreen, controlsStrip = controlsStrip)
+            }
         }
     }
 }
@@ -1036,6 +1084,72 @@ private fun BoxScope.AutoHidingOverlay(
 }
 
 private const val OVERLAY_HIDE_DELAY_MS = 3_000L
+private const val MAX_VIDEO_ZOOM = 4f
+
+@Composable
+private fun Modifier.pinchToZoomVideo(
+    enabled: Boolean,
+    coverScale: Float,
+    fillState: MutableState<Boolean>,
+    zoomState: MutableState<Float?>,
+    onPinchingChange: (Boolean) -> Unit,
+): Modifier {
+    if (!enabled) return this
+    val currentCover by rememberUpdatedState(coverScale)
+    val onPinching by rememberUpdatedState(onPinchingChange)
+    return pointerInput(enabled, fillState, zoomState) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false)
+            var initialSpan = 0f
+            var prevSpan = 0f
+            var active = false
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                    val pressed = event.changes.filter { it.pressed }
+                    if (pressed.size >= 2) {
+                        val span = (pressed[0].position - pressed[1].position).getDistance()
+                        if (initialSpan <= 0f) {
+                            initialSpan = span
+                            prevSpan = span
+                        } else {
+                            if (!active && initialSpan > viewConfiguration.touchSlop &&
+                                abs(span - initialSpan) > viewConfiguration.touchSlop
+                            ) {
+                                active = true
+                                onPinching(true)
+                                prevSpan = span
+                            }
+                            if (active && prevSpan > 0f) {
+                                val factor = span / prevSpan
+                                prevSpan = span
+                                val base = zoomState.value ?: if (fillState.value) currentCover else 1f
+                                val next = (base * factor).coerceIn(1f, MAX_VIDEO_ZOOM)
+                                if (next <= 1.01f) {
+                                    zoomState.value = null
+                                    fillState.value = false
+                                } else {
+                                    zoomState.value = next
+                                    fillState.value = true
+                                }
+                                event.changes.forEach { it.consume() }
+                            }
+                        }
+                    } else {
+                        if (active) {
+                            active = false
+                            onPinching(false)
+                        }
+                        initialSpan = 0f
+                        prevSpan = 0f
+                    }
+                } while (pressed.isNotEmpty())
+            } finally {
+                if (active) onPinching(false)
+            }
+        }
+    }
+}
 
 private fun PlaybackStatus.isBufferingOrLoading(): Boolean = when (val s = state) {
     is PlaybackState.Prepared -> s.buffering

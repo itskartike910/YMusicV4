@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -13,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ClipOp
@@ -26,9 +28,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.ymusic.player.Player
 
 /**
- * Letterbox [surface] inside [modifier] using the playing picture's aspect ratio. [fill] stretches
- * to the hole (fullscreen toggle). Black shows in the unused region; on [desktopLayoutHole] it is
- * only the bars, never the picture tile (that tile is glass over the native Frame).
+ * Letterbox [surface] inside [modifier] using the playing picture's aspect ratio. [fill] crops
+ * to cover the hole while preserving aspect ratio (fullscreen toggle); [zoom] overrides with an
+ * explicit multiplier relative to the fit size (pinch-to-zoom). On [desktopLayoutHole] the native
+ * underlay owns the fill. Black shows in the unused region; on [desktopLayoutHole] it is only the
+ * bars, never the picture tile (that tile is glass over the native Frame).
  */
 @Composable
 internal fun VideoHole(
@@ -36,36 +40,43 @@ internal fun VideoHole(
     surface: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
     fill: Boolean = false,
+    zoom: Float? = null,
 ) {
     val status by player.status.collectAsStateWithLifecycle()
     val ratio = status.videoSize?.aspectRatio?.takeIf { it > 0f } ?: (16f / 9f)
     var holeBounds by remember { mutableStateOf(Rect.Zero) }
     BoxWithConstraints(
-        modifier.then(
-            if (desktopLayoutHole) {
-                // Bars are everything but the hole's laid-out rect, so they meet it to the pixel.
-                Modifier.drawBehind {
-                    clipRect(holeBounds.left, holeBounds.top, holeBounds.right, holeBounds.bottom, ClipOp.Difference) {
-                        drawRect(Color.Black)
+        modifier
+            .then(if (desktopLayoutHole) Modifier else Modifier.clipToBounds())
+            .then(
+                if (desktopLayoutHole) {
+                    // Bars are everything but the hole's laid-out rect, so they meet it to the pixel.
+                    Modifier.drawBehind {
+                        clipRect(holeBounds.left, holeBounds.top, holeBounds.right, holeBounds.bottom, ClipOp.Difference) {
+                            drawRect(Color.Black)
+                        }
                     }
-                }
-            } else {
-                Modifier.background(Color.Black)
-            },
-        ),
+                } else {
+                    Modifier.background(Color.Black)
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         val unbounded = maxHeight == Dp.Infinity || maxHeight == Dp.Unspecified
-        val hole = if (fill) {
-            Modifier.fillMaxSize()
-        } else {
-            val parentRatio =
-                if (!unbounded && maxHeight > 0.dp) maxWidth / maxHeight else ratio
-            if (unbounded || parentRatio <= ratio) {
-                Modifier.fillMaxWidth().aspectRatio(ratio)
-            } else {
-                Modifier.fillMaxHeight().aspectRatio(ratio)
+        val parentRatio = if (!unbounded && maxHeight > 0.dp) maxWidth / maxHeight else ratio
+        val hole = when {
+            desktopLayoutHole && fill -> Modifier.fillMaxSize()
+            !desktopLayoutHole && !unbounded && maxWidth > 0.dp && maxHeight > 0.dp && (fill || zoom != null) -> {
+                val (fitWidth, fitHeight) = if (parentRatio <= ratio) {
+                    maxWidth to (maxWidth / ratio)
+                } else {
+                    (maxHeight * ratio) to maxHeight
+                }
+                val scale = zoom?.coerceAtLeast(1f) ?: maxOf(maxWidth / fitWidth, maxHeight / fitHeight)
+                Modifier.requiredSize(fitWidth * scale, fitHeight * scale)
             }
+            unbounded || parentRatio <= ratio -> Modifier.fillMaxWidth().aspectRatio(ratio)
+            else -> Modifier.fillMaxHeight().aspectRatio(ratio)
         }
         surface(if (desktopLayoutHole) hole.onPlaced { holeBounds = it.boundsInParent() } else hole)
     }

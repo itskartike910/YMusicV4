@@ -417,8 +417,11 @@ class AppGraph(
         }
     }
 
-    /** Video-only Now Playing: stretch the picture to the hole. The other layouts always fit. */
+    /** Video-only Now Playing: crop-fill the picture to the hole (pinch or button). The other layouts always fit. */
     val videoFillScreen = mutableStateOf(false)
+
+    /** Video-only Now Playing: user-pinched zoom multiplier relative to fit size; null follows [videoFillScreen]. */
+    val videoZoomScale = mutableStateOf<Float?>(null)
 
     /** Landscape Now Playing shows the queue beside the video, in full screen too; kept while the app runs. */
     val nowPlayingQueueShown = mutableStateOf(true)
