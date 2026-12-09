@@ -3,6 +3,7 @@ package io.ymusic.android
 import android.app.Activity
 import android.app.Application
 import android.app.UiModeManager
+import android.content.ActivityNotFoundException
 import android.content.ComponentCallbacks2
 import android.content.ContentResolver
 import android.content.Intent
@@ -10,6 +11,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.SurfaceTexture
 import android.hardware.display.DisplayManager
+import android.media.audiofx.AudioEffect
 import android.os.Build
 import android.os.SystemClock
 import android.speech.RecognizerIntent
@@ -247,6 +249,26 @@ class YMusicApplication : Application() {
     private fun speechRecognitionAvailable(): Boolean =
         packageManager.queryIntentActivities(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH), 0).isNotEmpty() ||
             SpeechRecognizer.isRecognitionAvailable(this)
+
+    private fun hasSystemEqualizer(): Boolean =
+        packageManager.resolveActivity(Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL), 0) != null
+
+    private fun openSystemEqualizerPanel(sessionId: Int): Boolean {
+        val activity = resumedActivity?.get() ?: return false
+        val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+            putExtra(AudioEffect.EXTRA_PACKAGE_NAME, packageName)
+            putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+            if (sessionId != 0) putExtra(AudioEffect.EXTRA_AUDIO_SESSION, sessionId)
+        }
+        return try {
+            @Suppress("DEPRECATION")
+            activity.startActivityForResult(intent, 0)
+            true
+        } catch (e: ActivityNotFoundException) {
+            rootLogger.fork("system-audio-fx").log(Logger.Level.WARN, "no system equalizer handled control panel intent", e)
+            false
+        }
+    }
 
     /** The current Activity's PIN / biometric prompt — same lifecycle as [folderPicker]. */
     @Volatile var deviceOwnerAuth: (suspend (String, String) -> Boolean)? = null
@@ -728,6 +750,11 @@ class YMusicApplication : Application() {
             logger = rootLogger,
             playerCache = playerCache,
             systemAudioEffects = true,
+            openSystemEqualizer = if (hasSystemEqualizer()) {
+                { openSystemEqualizerPanel(player.audioSessionId.value) }
+            } else {
+                null
+            },
             audioFocusSetting = true,
             stats = shared.stats,
             updates = shared.updates,

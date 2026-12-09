@@ -40,6 +40,9 @@
         <intent>
             <action android:name="android.speech.RecognitionService" />
         </intent>
+        <intent>
+            <action android:name="android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL" />
+        </intent>
     </queries>
 
     <!-- YMusic Files, the folder picker on Android 11+ devices without one (its package comes from the remote
