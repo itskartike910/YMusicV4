@@ -697,4 +697,6 @@
     <string name="downloads_cancel_selected_message">आतापर्यंत डाउनलोड झालेले हटवले जाईल.</string>
     <string name="downloads_cancel_selected_keep">ठेवा</string>
     <string name="data_dir_unusable">YMusic त्याचे डेटा फोल्डर, %1$s, उघडू शकत नाही. हे असे फोल्डर आहे ज्यात तुम्ही लिहू शकता याची खात्री करा, नंतर YMusic पुन्हा उघडा. (%2$s)</string>
+    <string name="menu_system_equalizer">सिस्टम इक्वलायझर</string>
+    <string name="system_equalizer_unavailable">या डिव्हाइसवर कोणताही सिस्टम इक्वलायझर आढळला नाही.</string>
 </resources>
