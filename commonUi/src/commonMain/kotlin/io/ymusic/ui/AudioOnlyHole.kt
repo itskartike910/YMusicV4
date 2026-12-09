@@ -363,12 +363,13 @@ internal fun PlayerSurfaceHole(
     artUrl: String?,
     modifier: Modifier = Modifier,
     fill: Boolean = false,
+    zoom: Float? = null,
     wave: Boolean = true,
     settings: SettingsStore? = null,
 ) {
     val audioOnly = showsAudioOnly(player)
     Box(modifier) {
-        VideoHole(player, surface, Modifier.fillMaxSize(), fill = fill)
+        VideoHole(player, surface, Modifier.fillMaxSize(), fill = fill, zoom = zoom)
         if (audioOnly) {
             if (wave) AudioOnlyArtWave(player, artUrl, Modifier.fillMaxSize())
             else AudioOnlyCover(artUrl, Modifier.fillMaxSize())

@@ -1124,11 +1124,20 @@ private class MseSurfaceBridge(private val textureView: TextureView, private val
         runCatching { tv.setSurfaceTexture(st) }
     }
 
+    private var pendingViewport: Runnable? = null
+
     /** The video hole in CSS pixels at the device density, which player.js reports after the BotGuard snapshot. */
     private fun reportViewport(width: Int, height: Int) {
         val density = textureView.resources.displayMetrics.density
         if (width <= 0 || height <= 0 || density <= 0f) return
         player?.setViewport((width / density).roundToInt(), (height / density).roundToInt())
+    }
+
+    private fun scheduleViewportReport(width: Int, height: Int) {
+        pendingViewport?.let(textureView::removeCallbacks)
+        val task = Runnable { reportViewport(width, height) }
+        pendingViewport = task
+        textureView.postDelayed(task, VIEWPORT_DEBOUNCE_MS)
     }
 
     private fun checkFrames() {
@@ -1172,7 +1181,7 @@ private class MseSurfaceBridge(private val textureView: TextureView, private val
             }
         }
 
-        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = reportViewport(w, h)
+        override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, w: Int, h: Int) = scheduleViewportReport(w, h)
 
         override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
             /* false = we own the SurfaceTexture; MediaCodec stays bound across reparent. */
@@ -1186,6 +1195,7 @@ private class MseSurfaceBridge(private val textureView: TextureView, private val
 
     private companion object {
         const val WATCH_MS = 2000L
+        const val VIEWPORT_DEBOUNCE_MS = 150L
     }
 }
 
