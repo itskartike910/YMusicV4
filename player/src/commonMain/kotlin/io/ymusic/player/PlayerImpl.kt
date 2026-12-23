@@ -45,6 +45,9 @@ internal class PlayerImpl(
     /** Next queue index ([QueueController.peekNext]); [prepareNextArmed] once preload (or skip) ran. */
     private var prepareNextIndex: Int? = null
     private var prepareNextArmed = false
+
+    /** [preloadNext] was asked during this load generation: no [PRELOAD_LEAD_MS] wait. */
+    private var preloadNowGeneration = -1
     private var queueOrigin = QueueOrigin.Unknown
     private var lastChange = QueueChange.Load
 
@@ -103,14 +106,26 @@ internal class PlayerImpl(
         set(value) { _config.value = value }
 
     private var ducked = false
+    private var fadeGain = 1f
+    private var rateNudge = 1f
     private var voiceDucked = false
     private var videoHidden = false
+
+    private val _rateLocked = MutableStateFlow(false)
+    override val rateLocked: StateFlow<Boolean> = _rateLocked.asStateFlow()
+
+    private val _orderLock = MutableStateFlow<LoopMode?>(null)
+    override val orderLock: StateFlow<LoopMode?> = _orderLock.asStateFlow()
+
+    private val _queueLocked = MutableStateFlow(false)
+    override val queueLocked: StateFlow<Boolean> = _queueLocked.asStateFlow()
 
     /** [PlayableItem.loudnessScale] of the item last handed to an engine. */
     private var loudnessScale = 1f
 
-    /** What the engines apply: [currentConfig] with the audio effects flattened while they are off
-     *  and the volume lowered while [ducked] or [voiceDucked] and scaled by [loudnessScale] under
+    /** What the engines apply: [currentConfig] with the audio effects flattened while they are off,
+     *  speed and pitch 1 while [rateLocked], the speed times [rateNudge], and the volume lowered while
+     *  [ducked] or [voiceDucked], times [fadeGain], and scaled by [loudnessScale] under
      *  [PlaybackConfig.stableVolume], plus [videoHidden]. */
     private val engineConfig: PlaybackConfig
         get() = currentConfig.let {
@@ -120,8 +135,12 @@ internal class PlayerImpl(
                 it.copy(eqBands = List(10) { 0f }, bassBoostDb = 0f, virtualizer = 1f, preampDb = 0f)
             }
         }.let {
+            if (_rateLocked.value) it.copy(speed = 1f, pitchFactor = 1f) else it
+        }.let {
+            it.copy(speed = it.speed * rateNudge)
+        }.let {
             val duck = minOf(if (ducked) DUCK_VOLUME else 1f, if (voiceDucked) VOICE_DUCK_VOLUME else 1f)
-            it.copy(volume = it.volume * duck)
+            it.copy(volume = it.volume * duck * fadeGain)
         }
             .let { it.copy(volume = it.volume * (if (it.stableVolume) loudnessScale else 1f), videoHidden = videoHidden) }
 
@@ -167,38 +186,63 @@ internal class PlayerImpl(
         }
     }
 
-    override fun add(items: List<PlayableItem>, at: Int?) {
-        if (released) return
+    override fun add(items: List<PlayableItem>, at: Int?, owner: Boolean) {
+        if (released || (_queueLocked.value && !owner)) return
         controller.add(items, at)
         publishQueue()
     }
 
-    override fun addToPlayNext(items: List<PlayableItem>) {
+    override fun replaceAround(items: List<PlayableItem>, currentIndex: Int) {
         if (released) return
+        controller.replaceAround(items, currentIndex)
+        publishQueue()
+    }
+
+    @OptIn(ExperimentalUuidApi::class)
+    override fun setQueueAround(items: List<PlayableItem>, currentIndex: Int, source: QueueSource?, origin: QueueOrigin) {
+        if (released) return
+        val state = _status.value.state
+        if (items.isEmpty() || controller.state.currentItem == null || state.isEnded() || state is PlaybackState.Error) {
+            return setQueue(items, currentIndex, source = source, origin = origin)
+        }
+        queueOrigin = origin
+        attachSource(source)
+        controller.replaceAround(items, currentIndex.coerceIn(0, items.lastIndex), Uuid.random().toString())
+        publishQueue()
+    }
+
+    override fun preloadNext() {
+        if (released) return
+        preloadNowGeneration = loadGeneration
+        maybePreloadNext()
+    }
+
+    override fun addToPlayNext(items: List<PlayableItem>) {
+        if (released || _queueLocked.value) return
         controller.addNext(items)
         publishQueue()
     }
 
     override fun moveToPlayNext(index: Int) {
-        if (released) return
+        if (released || _queueLocked.value) return
         controller.moveNext(index)
         publishQueue()
     }
 
     override fun move(from: Int, to: Int) {
-        if (released) return
+        if (released || _queueLocked.value) return
         controller.move(from, to)
         publishQueue()
     }
 
     override fun move(fromIndex: Int, toIndex: Int, newIndex: Int) {
-        if (released) return
+        if (released || _queueLocked.value) return
         controller.moveRange(fromIndex, toIndex, newIndex)
         publishQueue()
     }
 
     override fun removeAt(index: Int) {
-        if (released) return
+        if (released || _queueLocked.value) return
         val removedCurrent = controller.removeAt(index)
         if (removedCurrent) {
             lastChange = QueueChange.User
@@ -213,7 +257,7 @@ internal class PlayerImpl(
     }
 
     override fun remove(fromIndex: Int, toIndex: Int) {
-        if (released) return
+        if (released || _queueLocked.value) return
         val removedCurrent = controller.removeRange(fromIndex, toIndex)
         if (removedCurrent) {
             lastChange = QueueChange.User
@@ -359,6 +403,18 @@ internal class PlayerImpl(
         publishQueue()
     }
 
+    override fun setOrderLock(loopMode: LoopMode?) {
+        if (_orderLock.value == loopMode) return
+        _orderLock.value = loopMode
+        controller.orderLock = loopMode
+        syncEngineLoop()
+        publishQueue()
+    }
+
+    override fun setQueueLocked(locked: Boolean) {
+        _queueLocked.value = locked
+    }
+
     override var volume: Float
         get() = currentConfig.volume
         set(value) = pushConfig(currentConfig.copy(volume = value.coerceIn(0f, 1f)))
@@ -386,6 +442,26 @@ internal class PlayerImpl(
         set(value) = pushConfig(currentConfig.copy(speed = value.coerceIn(0.25f, 4f)))
 
     override fun setPitch(pitch: Float) = pushConfig(currentConfig.copy(pitchFactor = pitch.coerceIn(0.5f, 2f)))
+
+    override fun setFadeGain(gain: Float) {
+        val clamped = gain.coerceIn(0f, 1f)
+        if (fadeGain == clamped) return
+        fadeGain = clamped
+        _currentEngine.value?.setConfig(engineConfig)
+    }
+
+    override fun setRateNudge(rate: Float) {
+        val clamped = rate.coerceIn(0.9f, 1.1f)
+        if (rateNudge == clamped) return
+        rateNudge = clamped
+        _currentEngine.value?.setConfig(engineConfig)
+    }
+
+    override fun setRateLocked(locked: Boolean) {
+        if (_rateLocked.value == locked) return
+        _rateLocked.value = locked
+        _currentEngine.value?.setConfig(engineConfig)
+    }
 
     override fun setEqBands(bands: List<Float>) {
         val ten = (bands + List(10) { 0f }).take(10).map { it.coerceIn(-12f, 12f) }
@@ -470,7 +546,7 @@ internal class PlayerImpl(
 
     /** Engine-native loop-one never reports Ended, so it is lifted while end-of-track sleep is armed. */
     private fun syncEngineLoop() {
-        pushConfig(currentConfig.copy(loop = controller.state.loopMode == LoopMode.One && !_sleepAfterCurrent.value))
+        pushConfig(currentConfig.copy(loop = controller.effectiveLoopMode == LoopMode.One && !_sleepAfterCurrent.value))
     }
 
     override fun refreshOnNext() {
@@ -496,6 +572,9 @@ internal class PlayerImpl(
 
     override fun pcmLevels(out: FloatArray): Int =
         if (released || out.isEmpty()) 0 else _currentEngine.value?.pcmLevels(out) ?: 0
+
+    override fun pcmWave(out: FloatArray): Int =
+        if (released || out.isEmpty()) 0 else _currentEngine.value?.pcmWave(out) ?: 0
 
     override fun presentedFrames(): Int =
         if (released) 0 else _currentEngine.value?.presentedFrames() ?: 0
@@ -554,7 +633,7 @@ internal class PlayerImpl(
     private fun shufflePickLandsUnloaded(): Boolean {
         val state = more ?: return false
         val total = state.totalCount ?: return false
-        if (!controller.state.shuffle || controller.hasUpNext || !state.hasMore || state.loading || state.error != null) return false
+        if (!controller.effectiveShuffle || controller.hasUpNext || !state.hasMore || state.loading || state.error != null) return false
         val unloaded = total - controller.state.items.size
         if (unloaded <= 0) return false
         return random.nextInt(controller.unplayedCount() + unloaded) < unloaded
@@ -598,7 +677,7 @@ internal class PlayerImpl(
                     resumeToken = src.resumeToken.takeIf { page.hasMore },
                 )
             }
-            if (pickNext && page.items.isNotEmpty() && controller.state.shuffle) {
+            if (pickNext && page.items.isNotEmpty() && controller.effectiveShuffle) {
                 prepareNextIndex = firstNew + random.nextInt(page.items.size)
                 prepareNextArmed = false
                 nextFromPage = true
@@ -624,7 +703,7 @@ internal class PlayerImpl(
         }
     }
 
-    /** UniPlayer: last 10s, playing, not buffering, not live, not loop-one — cue the next engine. */
+    /** UniPlayer: last 10s (any time after [preloadNext]), playing, not buffering, not live, not loop-one — cue the next engine. */
     private fun maybePreloadNext() {
         if (released || prepareNextArmed) return
         val nextIndex = prepareNextIndex ?: return
@@ -633,7 +712,7 @@ internal class PlayerImpl(
             prepareNextArmed = true
             return
         }
-        if (controller.state.loopMode == LoopMode.One) {
+        if (controller.effectiveLoopMode == LoopMode.One) {
             prepareNextArmed = true
             return
         }
@@ -643,7 +722,8 @@ internal class PlayerImpl(
         val p = engine.progress.value
         val dur = p.durationMs
         if (dur <= 0L) return
-        if (p.positionMs > dur || contentEndMs(dur) - p.positionMs > PRELOAD_LEAD_MS) return
+        val early = preloadNowGeneration == loadGeneration
+        if (!early && (p.positionMs > dur || contentEndMs(dur) - p.positionMs > PRELOAD_LEAD_MS)) return
         val nextItem = controller.state.items.getOrNull(nextIndex) ?: return
         val nextEngine = engineFor(nextItem, create = true) ?: run {
             prepareNextArmed = true
@@ -868,14 +948,14 @@ internal class PlayerImpl(
             _sleepAfterCurrent.value = false
             syncEngineLoop()
             setPlayWhenReadyIntent(false)
-            if (controller.state.loopMode == LoopMode.One) {
+            if (controller.effectiveLoopMode == LoopMode.One) {
                 advancedGeneration = loadGeneration
                 loadCurrent(0L)
                 return
             }
         }
         val current = controller.state.currentItem
-        if (controller.state.loopMode == LoopMode.One &&
+        if (controller.effectiveLoopMode == LoopMode.One &&
             (current as? PlayableItem.YtMedia)?.live != true
         ) {
             return
@@ -974,7 +1054,7 @@ internal class PlayerImpl(
     /** An outro skip can advance straight to the queued next item instead of seeking to the tail. */
     private fun finishesTrack(segment: SkipSegment, durationMs: Long): Boolean {
         if (durationMs <= 0L || segment.startMs + segment.lengthMs < durationMs - OUTRO_TOLERANCE_MS) return false
-        if (controller.state.loopMode == LoopMode.One) return false
+        if (controller.effectiveLoopMode == LoopMode.One) return false
         if ((controller.state.currentItem as? PlayableItem.YtMedia)?.live == true) return false
         return prepareNextIndex != null
     }
@@ -983,7 +1063,7 @@ internal class PlayerImpl(
     private fun loopsTrack(segment: SkipSegment, durationMs: Long): Boolean {
         if (durationMs <= 0L || segment.startMs + segment.lengthMs < durationMs - OUTRO_TOLERANCE_MS) return false
         if ((controller.state.currentItem as? PlayableItem.YtMedia)?.live == true) return false
-        return controller.state.loopMode == LoopMode.One && !_sleepAfterCurrent.value
+        return controller.effectiveLoopMode == LoopMode.One && !_sleepAfterCurrent.value
     }
 
     private data class SkipSegmentData(

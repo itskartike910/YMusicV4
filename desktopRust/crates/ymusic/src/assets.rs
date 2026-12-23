@@ -78,8 +78,14 @@ material_icons! {
     Add => "filled/add",
     /// `Icons.Default.MoreVert`.
     MoreVert => "filled/more_vert",
+    /// `Icons.Default.SubdirectoryArrowRight`.
+    SubdirectoryArrowRight => "filled/subdirectory_arrow_right",
+    /// `Icons.Default.SubdirectoryArrowLeft`.
+    SubdirectoryArrowLeft => "filled/subdirectory_arrow_left",
     /// `Icons.Default.KeyboardArrowDown`.
     KeyboardArrowDown => "filled/keyboard_arrow_down",
+    /// `Icons.Default.KeyboardArrowUp`.
+    KeyboardArrowUp => "filled/keyboard_arrow_up",
     /// `Icons.Default.Fullscreen`.
     Fullscreen => "filled/fullscreen",
     /// `Icons.Default.FullscreenExit`.
@@ -106,6 +112,8 @@ material_icons! {
     History => "filled/history",
     /// `Icons.Default.Whatshot`.
     Whatshot => "filled/whatshot",
+    /// `Icons.Default.NewReleases`.
+    NewReleases => "filled/new_releases",
     /// `Icons.Default.Download`.
     Download => "filled/download",
     /// `Icons.Default.Refresh`.
@@ -132,18 +140,26 @@ material_icons! {
     SelectAll => "filled/select_all",
     /// `Icons.Default.GpsFixed`.
     GpsFixed => "filled/gps_fixed",
+    /// `Icons.Default.Sync`.
+    Sync => "filled/sync",
     /// `Icons.Outlined.OndemandVideo`.
     OndemandVideoOutlined => "outlined/ondemand_video",
     /// `Icons.Outlined.LibraryMusic`.
     LibraryMusicOutlined => "outlined/library_music",
     /// `Icons.Outlined.History`.
     HistoryOutlined => "outlined/history",
+    /// `Icons.Outlined.Devices`.
+    DevicesOutlined => "outlined/devices",
+    /// `Icons.Outlined.Tv`.
+    TvOutlined => "outlined/tv",
+    /// `Icons.Outlined.Computer`.
+    ComputerOutlined => "outlined/computer",
+    /// `Icons.Outlined.Smartphone`.
+    SmartphoneOutlined => "outlined/smartphone",
     /// `Icons.Outlined.FileDownload`.
     FileDownloadOutlined => "outlined/file_download",
     /// `Icons.Outlined.Settings`.
     SettingsOutlined => "outlined/settings",
-    /// `Icons.Outlined.FavoriteBorder`.
-    FavoriteBorderOutlined => "outlined/favorite_border",
     /// `Icons.Outlined.Home`.
     HomeOutlined => "outlined/home",
     /// `Icons.Outlined.MusicNote`.
@@ -196,6 +212,10 @@ material_icons! {
     DeleteOutlined => "outlined/delete",
     /// `Icons.Outlined.Schedule`.
     ScheduleOutlined => "outlined/schedule",
+    /// `Icons.Outlined.CloudOff`.
+    CloudOffOutlined => "outlined/cloud_off",
+    /// `Icons.Outlined.ErrorOutline`.
+    ErrorOutlineOutlined => "outlined/error_outline",
     /// `Icons.Outlined.ThumbUp`.
     ThumbUpOutlined => "outlined/thumb_up",
     /// `Icons.Outlined.ThumbDown`.
@@ -214,6 +234,18 @@ material_icons! {
     PublicOutlined => "outlined/public",
     /// `Icons.Outlined.Email`.
     EmailOutlined => "outlined/email",
+    /// `Icons.Outlined.Sensors`.
+    SensorsOutlined => "outlined/sensors",
+    /// `Icons.Outlined.ConfirmationNumber`.
+    ConfirmationNumberOutlined => "outlined/confirmation_number",
+    /// `Icons.Outlined.PhoneAndroid`.
+    PhoneAndroidOutlined => "outlined/phone_android",
+    /// `Icons.Outlined.Flag`.
+    FlagOutlined => "outlined/flag",
+    /// `Icons.Outlined.SpeakerNotesOff`.
+    SpeakerNotesOffOutlined => "outlined/speaker_notes_off",
+    /// `Icons.Default.ExpandMore`.
+    ExpandMore => "filled/expand_more",
     /// `Icons.Rounded.CheckCircle`.
     CheckCircleRounded => "rounded/check_circle",
     /// `Icons.AutoMirrored.Filled.ArrowBack`.
@@ -250,8 +282,54 @@ material_icons! {
     QueueMusicOutlined => "automirrored_outlined/queue_music",
     /// `Icons.AutoMirrored.Outlined.OpenInNew`.
     OpenInNewOutlined => "automirrored_outlined/open_in_new",
+    /// `Icons.AutoMirrored.Outlined.KeyboardArrowRight`.
+    KeyboardArrowRightOutlined => "automirrored_outlined/keyboard_arrow_right",
+    /// `Icons.AutoMirrored.Outlined.Logout`.
+    LogoutOutlined => "automirrored_outlined/logout",
+    /// `Icons.AutoMirrored.Outlined.ReceiptLong`.
+    ReceiptLongOutlined => "automirrored_outlined/receipt_long",
+    /// `Icons.AutoMirrored.Outlined.Undo`.
+    UndoOutlined => "automirrored_outlined/undo",
+    /// `Icons.AutoMirrored.Outlined.HelpOutline`.
+    HelpOutlineOutlined => "automirrored_outlined/help_outline",
+    /// `Icons.Outlined.Lock`.
+    LockOutlined => "outlined/lock",
+    /// `Icons.Outlined.MailOutline`.
+    MailOutlineOutlined => "outlined/mail_outline",
+    /// `Icons.Outlined.Visibility`.
+    VisibilityOutlined => "outlined/visibility",
+    /// `Icons.Outlined.VisibilityOff`.
+    VisibilityOffOutlined => "outlined/visibility_off",
+    /// `Icons.Outlined.WarningAmber`.
+    WarningAmberOutlined => "outlined/warning_amber",
+    /// `Icons.Outlined.CardGiftcard`.
+    CardGiftcardOutlined => "outlined/card_giftcard",
+    /// `Icons.Outlined.LocalCafe`.
+    LocalCafeOutlined => "outlined/local_cafe",
+    /// `Icons.Outlined.FavoriteBorder`.
+    FavoriteBorderOutlined => "outlined/favorite_border",
+    /// `Icons.Outlined.People`.
+    PeopleOutlined => "outlined/people",
+    /// `Icons.Outlined.Block`.
+    BlockOutlined => "outlined/block",
+    /// `Icons.Outlined.SensorsOff`.
+    SensorsOffOutlined => "outlined/sensors_off",
+    /// `Icons.Default.SwapVert`.
+    SwapVert => "filled/swap_vert",
+    /// `Icons.Default.GraphicEq`.
+    GraphicEq => "filled/graphic_eq",
     /// The JVM app's `ic_sleep_timer`: Material Symbols "snooze", rounded.
     SleepTimer => "symbols_rounded/snooze",
+    /// `Icons.Outlined.ReportProblem`.
+    ReportProblemOutlined => "outlined/report_problem",
+    /// `Icons.Default.DragIndicator`.
+    DragIndicator => "filled/drag_indicator",
+    /// `Icons.Outlined.Link`.
+    LinkOutlined => "outlined/link",
+    /// `Icons.Default.Edit`.
+    Edit => "filled/edit",
+    /// `Icons.Outlined.MusicOff`.
+    MusicOffOutlined => "outlined/music_off",
 }
 
 impl IconNamed for MaterialIcon {
@@ -325,6 +403,9 @@ impl AssetSource for AppAssets {
         }
         if path == GUIDE_CURSOR_ICON {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/guide-cursor.svg"))));
+        }
+        if let Some(svg) = crate::ymix_badges::badge_svg(path) {
+            return Ok(Some(Cow::Owned(svg.into_bytes())));
         }
         if let Some(icon) = MaterialIcon::ALL.iter().find(|icon| icon.asset_path() == path) {
             return Ok(Some(Cow::Borrowed(icon.svg())));

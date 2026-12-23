@@ -58,6 +58,7 @@ import io.ymusic.ui.resources.cd_repeat_all
 import io.ymusic.ui.resources.cd_repeat_off
 import io.ymusic.ui.resources.cd_repeat_one
 import io.ymusic.ui.resources.cd_shuffle
+import io.ymusic.ui.strings.getString
 import io.ymusic.ui.youtubeThumbUrl
 import kmpcommon.log.Logger
 import kmpcommon.log.debug
@@ -71,13 +72,14 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import org.jetbrains.compose.resources.getString
 import projectcommon.error.runSuspendCatching
 import projectcommon.log.captureUnlessEnvironmental
 import androidx.media3.session.R as Media3R
@@ -98,11 +100,15 @@ import androidx.media3.session.R as Media3R
  * position ([io.ymusic.ui.PlaybackCoordinator.playLocal]).
  */
 class PlaybackService : MediaLibraryService() {
+    /** The app's player, its seeks and skips through [io.ymusic.ui.PlayerTransport]. */
     private var player: Player? = null
     private var session: MediaLibrarySession? = null
     private var tree: MediaBrowseTree? = null
     private var coordinator: io.ymusic.ui.PlaybackCoordinator? = null
     private var playAgain: PlayAgainStore? = null
+
+    /** Following a ymix voting room ([AppGraph.ymixLocked]): the session offers no seek or skip. */
+    private var liveLocked: StateFlow<Boolean> = MutableStateFlow(false)
     private val ready = CompletableDeferred<Unit>()
     /** [ready] for Guava callers (the deferred bitmap loader). */
     private val readyFuture = SettableFuture.create<Unit>()
@@ -170,10 +176,11 @@ class PlaybackService : MediaLibraryService() {
 
     @OptIn(UnstableApi::class)
     private fun init(graph: AppGraph) {
-        val player = graph.player.also { this.player = it }
+        val player = graph.transport.asPlayer().also { this.player = it }
         tree = MediaBrowseTree(this, graph)
         coordinator = graph.playback
         playAgain = graph.playHistory?.playAgain
+        liveLocked = graph.ymixLocked
         val adapter = Media3PlayerAdapter(
             player,
             describe = { item -> item.toMediaMetadata(this) },
@@ -182,6 +189,7 @@ class PlaybackService : MediaLibraryService() {
             insertMediaItems = { target, index, items -> insertBrowseItems(target, index, items) },
             errorMessage = { error -> errorText?.takeIf { it.first === error }?.second },
             extraInvalidations = errorTextChanged,
+            liveLocked = liveLocked,
         )
         bitmapLoader.delegate = graph.imageLoader?.let {
             ImageLoaderBitmapLoader(
@@ -201,11 +209,9 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         serviceScope.launch {
-            combine(player.status, player.queue) { status, queue ->
-                Triple(queue.shuffle, queue.loopMode, isPlaying(status, queue))
-            }.distinctUntilChanged().collect { (shuffle, loop, playing) ->
-                session?.setMediaButtonPreferences(customButtons(shuffle, loop, playing))
-            }
+            combine(player.status, player.queue, player.orderLock) { status, queue, orderLock ->
+                ButtonState(queue.shuffle, queue.loopMode, isPlaying(status, queue), orderLock != null)
+            }.distinctUntilChanged().collect { session?.setMediaButtonPreferences(customButtons(it)) }
         }
         serviceScope.launch {
             combine(player.status, player.queue) { status, queue ->
@@ -223,21 +229,24 @@ class PlaybackService : MediaLibraryService() {
     private var errorText: Pair<PlayerError, String>? = null
     private val errorTextChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
 
+    private data class ButtonState(val shuffle: Boolean, val loop: LoopMode, val playing: Boolean, val orderLocked: Boolean)
+
     /** Auto shows custom actions only (a legacy controller sees no shuffle/repeat otherwise). Android 13+
-     *  media controls show two custom actions, so a paused session trades repeat for close. */
-    private suspend fun customButtons(shuffle: Boolean, loop: LoopMode, playing: Boolean): ImmutableList<CommandButton> {
+     *  media controls show two custom actions, so a paused session trades repeat for close. No shuffle or
+     *  repeat under a [Player.orderLock]. */
+    private suspend fun customButtons(state: ButtonState): ImmutableList<CommandButton> {
+        val (shuffle, loop, playing, orderLocked) = state
+        val closeButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
+            .setCustomIconResId(R.drawable.ic_notification_close)
+            .setDisplayName(getString(R.string.notification_close))
+            .setSessionCommand(COMMAND_CLOSE)
+            .build()
+        if (orderLocked) return if (playing) ImmutableList.of() else ImmutableList.of(closeButton)
         val shuffleButton = CommandButton.Builder(if (shuffle) CommandButton.ICON_SHUFFLE_ON else CommandButton.ICON_SHUFFLE_OFF)
             .setDisplayName(getString(Res.string.cd_shuffle))
             .setSessionCommand(COMMAND_SHUFFLE)
             .build()
-        if (!playing) {
-            val closeButton = CommandButton.Builder(CommandButton.ICON_UNDEFINED)
-                .setCustomIconResId(R.drawable.ic_notification_close)
-                .setDisplayName(getString(R.string.notification_close))
-                .setSessionCommand(COMMAND_CLOSE)
-                .build()
-            return ImmutableList.of(shuffleButton, closeButton)
-        }
+        if (!playing) return ImmutableList.of(shuffleButton, closeButton)
         return ImmutableList.of(
             shuffleButton,
             CommandButton.Builder(
@@ -449,6 +458,11 @@ class PlaybackService : MediaLibraryService() {
             val player = this@PlaybackService.player
                 ?: return Futures.immediateFuture(SessionResult(SessionError.ERROR_SESSION_DISCONNECTED))
             val queue = player.queue.value
+            val orderCommand = customCommand.customAction == COMMAND_SHUFFLE.customAction ||
+                customCommand.customAction == COMMAND_REPEAT.customAction
+            if (orderCommand && player.orderLock.value != null) {
+                return Futures.immediateFuture(SessionResult(SessionError.ERROR_INVALID_STATE))
+            }
             when (customCommand.customAction) {
                 COMMAND_SHUFFLE.customAction -> player.setShuffle(!queue.shuffle)
                 COMMAND_REPEAT.customAction -> player.setLoopMode(

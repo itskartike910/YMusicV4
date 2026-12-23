@@ -17,12 +17,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,7 +68,6 @@ import io.ymusic.ui.resources.settings_licenses_intro
 import io.ymusic.ui.resources.settings_section_about
 import io.ymusic.ui.resources.settings_section_appearance
 import io.ymusic.ui.resources.settings_section_content
-import io.ymusic.ui.resources.settings_section_devices
 import io.ymusic.ui.resources.settings_section_downloads
 import io.ymusic.ui.resources.settings_section_playback
 import io.ymusic.ui.resources.settings_section_privacy
@@ -94,19 +93,19 @@ import io.ymusic.ui.resources.settings_versions_engine
 import io.ymusic.ui.resources.settings_versions_player
 import io.ymusic.ui.resources.sound_eq
 import io.ymusic.ui.resources.sound_speed
+import io.ymusic.ui.strings.StringResource
+import io.ymusic.ui.strings.stringResource
 import kmpcommon.log.Logger
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.stringResource
 import projectcommon.error.runSuspendCatching
 import projectcommon.log.captureUnlessEnvironmental
 
 @Composable
-fun SettingsScreen(graph: AppGraph, signedIn: Boolean = false, onLogin: () -> Unit = {}) {
+internal fun SettingsScreen(graph: AppGraph, youtube: YouTubeAccountUi, onLogin: () -> Unit, onOpenYouTubeAccount: () -> Unit) {
     val scope = rememberCoroutineScope()
     val uiLanguage by remember(graph) { graph.settings.flow(AppSettings.uiLanguage) }.collectAsStateWithLifecycle()
     val theme by remember(graph) { graph.settings.flow(AppSettings.theme) }.collectAsStateWithLifecycle()
@@ -178,10 +177,11 @@ fun SettingsScreen(graph: AppGraph, signedIn: Boolean = false, onLogin: () -> Un
                 loading = loadingOptions,
                 onSelect = { code -> pickLocale(gl = code) },
             )
+            LegacyImportRow(graph)
         }
         SettingsSection(Res.string.settings_section_playback) {
             SoundRow(graph, speed = true)
-            SoundRow(graph, speed = false)
+            if (LocalPlayingOn.current.takesSound) SoundRow(graph, speed = false)
             CaptionStyleRow(graph)
             ToggleRow(graph, AppSettings.enablePip, Res.string.settings_enable_pip, Res.string.settings_enable_pip_hint)
             if (graph.audioFocusSetting) AudioFocusRow(graph)
@@ -197,13 +197,7 @@ fun SettingsScreen(graph: AppGraph, signedIn: Boolean = false, onLogin: () -> Un
         if (graph.downloads != null) {
             SettingsSection(Res.string.settings_section_downloads) { DownloadSettingsRows(graph) }
         }
-        if (graph.exportSessionCookies != null && graph.scanQrCode != null &&
-            graph.confirmDeviceOwner != null && graph.api != null
-        ) {
-            SettingsSection(Res.string.settings_section_devices) {
-                LinkDevicesRow(graph, signedIn = signedIn, onLogin = onLogin)
-            }
-        }
+        AccountsSection(graph, youtube, onLogin, onOpenYouTubeAccount)
         // Both telemetry consents are LIVE: the shells mirror them into the send-gates, so nothing
         // leaves the app while a switch is off, and no restart is needed either way.
         SettingsSection(Res.string.settings_section_privacy) {
@@ -263,10 +257,16 @@ private fun SoundRow(graph: AppGraph, speed: Boolean) {
 internal fun ToggleRow(graph: AppGraph, setting: BoolSetting, title: StringResource, hint: StringResource) {
     val scope = rememberCoroutineScope()
     val enabled by remember(graph, setting) { graph.settings.flow(setting) }.collectAsStateWithLifecycle()
+    SwitchRow(enabled, title, hint, Modifier.toggleable(value = enabled, role = Role.Switch) { scope.launch { graph.settings.put(setting, it) } })
+}
+
+/** [ToggleRow]'s look for a switch shown as [checked], doing what [modifier] makes it do. */
+@Composable
+internal fun SwitchRow(checked: Boolean, title: StringResource, hint: StringResource, modifier: Modifier = Modifier) {
     Row(
         Modifier
             .fillMaxWidth()
-            .toggleable(value = enabled, role = Role.Switch) { scope.launch { graph.settings.put(setting, it) } }
+            .then(modifier)
             .padding(horizontal = DesignSpacing.SettingsRowHorizontal, vertical = DesignSpacing.SettingsRowVertical),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -282,7 +282,7 @@ internal fun ToggleRow(graph: AppGraph, setting: BoolSetting, title: StringResou
                 modifier = Modifier.padding(top = DesignSpacing.Space2),
             )
         }
-        CompactSwitch(enabled)
+        CompactSwitch(checked)
     }
 }
 

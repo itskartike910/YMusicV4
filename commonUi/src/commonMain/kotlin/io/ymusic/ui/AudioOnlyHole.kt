@@ -77,7 +77,7 @@ private const val WAVE_BARS = 40
 
 /** STARTED while the window is on screen, focused or not; drops when minimized/backgrounded. */
 @Composable
-private fun windowVisible(): Boolean {
+internal fun windowVisible(): Boolean {
     val state by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     return state.isAtLeast(Lifecycle.State.STARTED)
 }
@@ -369,7 +369,10 @@ internal fun PlayerSurfaceHole(
     val audioOnly = showsAudioOnly(player)
     Box(modifier) {
         VideoHole(player, surface, Modifier.fillMaxSize(), fill = fill)
-        if (audioOnly) {
+        val playingOn = LocalPlayingOn.current
+        if (playingOn != null) {
+            RemotePlayCover(playingOn, artUrl, Modifier.fillMaxSize())
+        } else if (audioOnly) {
             if (wave) AudioOnlyArtWave(player, artUrl, Modifier.fillMaxSize())
             else AudioOnlyCover(artUrl, Modifier.fillMaxSize())
         } else if (settings != null) {

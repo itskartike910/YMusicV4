@@ -15,6 +15,7 @@ use ym_engine::yt::{YtFeedItem, YtThumb};
 use ym_engine::{DynamicEngine, EngineError};
 use ym_i18n::{Str, t, tf};
 use ym_mse::Presenter;
+use ym_remote_play::QueueOrigin;
 
 use crate::audio_effects::AudioEffects;
 use crate::graph::{AppGraph, on_core};
@@ -105,6 +106,40 @@ const LOAD_AHEAD: usize = 10;
 
 type PlayerJob = Box<dyn FnOnce(Arc<DynamicEngine>) -> futures::future::BoxFuture<'static, ()> + Send>;
 
+/// The JVM MsePlayer's `PendingStart`: a load's start position, shown as the play-head until the
+/// video is there. base.js reports 0 while a load is in flight, and a seek made on that 0 (a skip
+/// span at the track's start) replaces the load's start.
+#[derive(Default)]
+struct PendingStart {
+    start_ms: Option<i64>,
+    last_report_ms: Option<i64>,
+}
+
+impl PendingStart {
+    const SLACK_MS: i64 = 1_000;
+
+    fn load(&mut self, start_position_ms: i64) {
+        self.start_ms = (start_position_ms > 0).then_some(start_position_ms);
+        self.last_report_ms = None;
+    }
+
+    fn clear(&mut self) {
+        self.start_ms = None;
+    }
+
+    /// `reported_ms` once the video is at its start, or `playing` on from elsewhere; the start until then.
+    fn position(&mut self, reported_ms: i64, playing: bool) -> i64 {
+        let Some(start_ms) = self.start_ms else { return reported_ms };
+        let plays_on = playing && self.last_report_ms.is_some_and(|last| reported_ms > last);
+        if reported_ms >= start_ms - Self::SLACK_MS || plays_on {
+            self.start_ms = None;
+            return reported_ms;
+        }
+        self.last_report_ms = Some(reported_ms);
+        start_ms
+    }
+}
+
 impl PlaybackFailure {
     pub fn code(code: &str) -> Self {
         Self { code: code.to_owned(), user_message: None, retry: true, need_reset: false }
@@ -155,16 +190,16 @@ pub enum Source {
 
 /// What a play tap asked for, compared by value to spot a repeat tap (the JVM QueueRequest).
 #[derive(Debug, Clone, PartialEq)]
-struct QueueRequest {
+pub(crate) struct QueueRequest {
     origin: &'static str,
-    sources: Vec<Source>,
-    index: usize,
+    pub(crate) sources: Vec<Source>,
+    pub(crate) index: usize,
     source: Option<String>,
     shuffle: Option<bool>,
 }
 
 impl QueueRequest {
-    fn new(
+    pub(crate) fn new(
         origin: &'static str,
         items: &[QueueItem],
         index: usize,
@@ -300,6 +335,14 @@ impl LevelTap {
             Self::Local(tap) => tap.read(count),
         }
     }
+
+    /// The waveform being heard, oldest sample first; empty for a local file, as the JVM local players give none.
+    pub fn wave(&self, count: usize) -> Vec<f32> {
+        match self {
+            Self::YouTube(host) => host.wave(count),
+            Self::Local(_) => Vec::new(),
+        }
+    }
 }
 
 /// Where Settings → Show FPS reads the shown video's picture counts.
@@ -428,9 +471,15 @@ pub struct Playback {
     local_generation: u64,
     active: Option<Active>,
     pub queue: Vec<QueueItem>,
+    /// Names each of `queue`, in the same order: an entry keeps its id across add, move, remove and the
+    /// queue's growth, a new queue names every entry anew, and no id is used twice in a run.
+    pub entry_ids: Vec<i64>,
+    last_entry_id: i64,
     pub index: usize,
     /// Names the queue the last play started: Play again saves it under this.
     pub queue_id: String,
+    /// Where the queue came from (the JVM `QueueState.origin`).
+    pub origin: QueueOrigin,
     /// The last play tap and the queue it made, to spot a repeat tap ([`Self::start_once`]).
     last_request: Option<QueueRequest>,
     last_request_queue_id: String,
@@ -438,6 +487,7 @@ pub struct Playback {
     pub queue_revision: u64,
     /// Where the next load starts, once.
     start_position_ms: i64,
+    pending_start: PendingStart,
     /// SponsorBlock spans (start, end ms) for the item with this key.
     skip_segments: Option<(String, Vec<(i64, i64)>)>,
     /// The span last skipped and the item it was skipped in, until the play-head leaves its start
@@ -450,6 +500,9 @@ pub struct Playback {
     prepare_next_index: Option<usize>,
     /// The preload for `prepare_next_index` ran or was ruled out.
     prepare_next_armed: bool,
+    /// [`Self::preload_next`] was asked during this load generation: no `PRELOAD_LEAD_MS` wait (the
+    /// JVM preloadNowGeneration).
+    preload_now_generation: Option<u64>,
     /// `prepare_next_index` is a shuffle pick from a page just loaded, which a skip plays too (the
     /// JVM nextFromPage).
     next_from_page: bool,
@@ -491,7 +544,16 @@ pub struct Playback {
     /// Both loudness gains apply (the JVM `PlaybackConfig.stableVolume`).
     stable_volume: bool,
     pub volume: f32,
+    /// A multiplier on `volume` for fades, 0..=1, never saved (the JVM PlayerImpl.fadeGain).
+    fade_gain: f32,
+    /// A multiplier on the engines' speed, never saved (the JVM PlayerImpl.rateNudge).
+    rate_nudge: f32,
+    /// The user's own speed, pitch and tone, as saved.
     pub effects: AudioEffects,
+    /// Speed and pitch 1 for both engines, `effects` untouched (the JVM `Player.rateLocked`).
+    pub rate_locked: bool,
+    /// Only the queue's owner changes the queue (the JVM `Player.queueLocked`).
+    pub queue_locked: bool,
     pub nav: QueueNav,
     /// The loaded video's channel, once the player reports it.
     details: Option<MediaDetails>,
@@ -551,17 +613,22 @@ impl Playback {
             local_generation: 0,
             active: None,
             queue: Vec::new(),
+            entry_ids: Vec::new(),
+            last_entry_id: 0,
             index: 0,
             queue_id: String::new(),
+            origin: QueueOrigin::Unknown,
             last_request: None,
             last_request_queue_id: String::new(),
             queue_revision: 0,
             start_position_ms: 0,
+            pending_start: PendingStart::default(),
             skip_segments: None,
             skipped: None,
             skip_timer: None,
             prepare_next_index: None,
             prepare_next_armed: false,
+            preload_now_generation: None,
             next_from_page: false,
             source: None,
             more: None,
@@ -600,7 +667,11 @@ impl Playback {
                 .flatten()
                 .is_none_or(|value| value != "false"),
             volume: if muted { 0.0 } else { saved_volume.unwrap_or(1.0).clamp(0.0, 1.0) },
+            fade_gain: 1.0,
+            rate_nudge: 1.0,
             effects: AudioEffects::load(cx.global::<AppGraph>().settings.as_ref()),
+            rate_locked: false,
+            queue_locked: false,
             nav: {
                 let settings = &cx.global::<AppGraph>().settings;
                 let saved = |key: &str| settings.get_raw(key).ok().flatten().unwrap_or_default();
@@ -669,6 +740,15 @@ impl Playback {
     /// buffering (the JVM `showsPause`, `playWhenReady && !ended`).
     pub fn is_playing(&self) -> bool {
         self.play_when_ready && !self.state.is_ended()
+    }
+
+    /// The engine plays, or the item to play next is on its way to it: true across the gap between two items.
+    pub fn is_playing_through(&self) -> bool {
+        match self.state {
+            PlaybackState::Prepared { play_when_ready, ended: false, .. } => play_when_ready,
+            PlaybackState::Error(_) | PlaybackState::Uninitialized { is_initializing: false } => false,
+            _ => self.play_when_ready && self.ended_generation != Some(self.load_generation),
+        }
     }
 
     /// The user's play intent (the JVM `PlaybackStatus.playWhenReady`), true across load gaps.
@@ -824,7 +904,7 @@ impl Playback {
             let source = NextQueueSource::playlist(url, &videos, total_count, queue_source_log(cx));
             playback.index = index;
             playback.queue = items;
-            playback.start_queue(source, cx);
+            playback.start_queue(source, QueueOrigin::Playlist, cx);
         });
     }
 
@@ -839,7 +919,7 @@ impl Playback {
                 self.start_once(request, cx, move |playback, cx| {
                     playback.index = index;
                     playback.queue = items;
-                    playback.start_queue(None, cx);
+                    playback.start_queue(None, QueueOrigin::Playlist, cx);
                 });
             }
             None => self.start_radio(QueueItem::from_feed(&item), cx),
@@ -862,23 +942,72 @@ impl Playback {
         self.queue = vec![QueueItem::from_feed(&item)];
         self.index = 0;
         self.start_position_ms = start_ms.unwrap_or(0).max(0);
-        self.start_queue(source, cx);
+        self.start_queue(source, QueueOrigin::Link, cx);
     }
 
     /// The JVM setQueue for the queue just set: a new queue id, `source` attached, then the current
     /// item loads, playing.
-    fn start_queue(&mut self, source: Option<NextQueueSource>, cx: &mut Context<Self>) {
+    fn start_queue(&mut self, source: Option<NextQueueSource>, origin: QueueOrigin, cx: &mut Context<Self>) {
         self.attach_source(source.filter(|_| !self.queue.is_empty()));
         self.new_queue();
+        self.origin = origin;
         self.play_when_ready = true;
         self.publish_queue(false, cx);
         self.load_current(cx);
     }
 
+    /// The JVM Player.setQueue: `items` from `index`, `start_position_ms` into it, playing while
+    /// `play_when_ready`, growing from `source`. A `queue_id` resumes a queue as the same queue (ymix live
+    /// mode's `ymix:<room>`); `None` mints one.
+    #[allow(clippy::too_many_arguments)]
+    pub fn set_queue(
+        &mut self,
+        items: Vec<QueueItem>,
+        index: usize,
+        start_position_ms: i64,
+        queue_id: Option<String>,
+        play_when_ready: bool,
+        source: Option<NextQueueSource>,
+        origin: QueueOrigin,
+        cx: &mut Context<Self>,
+    ) {
+        self.attach_source(source.filter(|_| !items.is_empty()));
+        self.index = index.min(items.len().saturating_sub(1));
+        self.queue = items;
+        self.name_entries();
+        self.queue_id = queue_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+        self.origin = origin;
+        self.queue_revision += 1;
+        self.nav.reset(self.index);
+        self.play_when_ready = play_when_ready;
+        self.publish_queue(false, cx);
+        if self.queue.is_empty() {
+            self.stop_active(cx);
+            cx.notify();
+        } else {
+            self.start_position_ms = start_position_ms.max(0);
+            self.load_current(cx);
+        }
+    }
+
     fn new_queue(&mut self) {
+        self.name_entries();
         self.queue_id = uuid::Uuid::new_v4().to_string();
         self.queue_revision += 1;
         self.nav.reset(self.index);
+    }
+
+    fn mint_entry_ids(&mut self, count: usize) -> Vec<i64> {
+        (0..count)
+            .map(|_| {
+                self.last_entry_id += 1;
+                self.last_entry_id
+            })
+            .collect()
+    }
+
+    fn name_entries(&mut self) {
+        self.entry_ids = self.mint_entry_ids(self.queue.len());
     }
 
     /// Resumes a saved queue as the same queue, `start_ms` into its current item, its playlist or
@@ -904,7 +1033,9 @@ impl Playback {
             playback.attach_source(source);
             playback.index = index;
             playback.queue = items;
+            playback.name_entries();
             playback.queue_id = queue_id;
+            playback.origin = QueueOrigin::Resume;
             playback.queue_revision += 1;
             playback.nav.reset(playback.index);
             playback.start_position_ms = start_ms.max(0);
@@ -914,18 +1045,33 @@ impl Playback {
         });
     }
 
-    /// Plays `items`, in order, right after the current one; starts them when nothing is queued.
+    /// Plays `items`, in order, right after the current one; starts them when nothing is queued. Dropped
+    /// while `queue_locked`.
     pub fn queue_next(&mut self, items: Vec<QueueItem>, cx: &mut Context<Self>) {
-        if items.is_empty() {
+        if items.is_empty() || self.queue_locked {
             return;
         }
         if self.queue.is_empty() {
-            self.play_queue(items, 0, None, cx);
+            self.play_queue(items, 0, None, QueueOrigin::Unknown, cx);
             return;
+        }
+        self.add_next(items, cx);
+    }
+
+    /// The JVM `Player.addToPlayNext`: `items`, in order, behind the songs already queued with Play next; at the end
+    /// of a queue that was empty, without starting them. Dropped while `queue_locked`.
+    pub fn add_next(&mut self, items: Vec<QueueItem>, cx: &mut Context<Self>) {
+        if items.is_empty() || self.queue_locked {
+            return;
+        }
+        if self.queue.is_empty() {
+            return self.add(items, None, false, cx);
         }
         for item in items {
             let at = self.nav.add_next(self.index);
             self.queue.insert(at, item);
+            let entry_id = self.mint_entry_ids(1)[0];
+            self.entry_ids.insert(at, entry_id);
         }
         self.queue_revision += 1;
         self.publish_queue(true, cx);
@@ -933,14 +1079,17 @@ impl Playback {
     }
 
     /// Play next for a queued item: behind the songs already queued with Play next (the JVM moveNext).
+    /// Dropped while `queue_locked`.
     pub fn move_next(&mut self, from: usize, cx: &mut Context<Self>) {
-        if from >= self.queue.len() {
+        if from >= self.queue.len() || self.queue_locked {
             return;
         }
         let Some(to) = self.nav.move_next(from, self.index) else { return };
         if from != to {
             let item = self.queue.remove(from);
             self.queue.insert(to, item);
+            let entry_id = self.entry_ids.remove(from);
+            self.entry_ids.insert(to, entry_id);
             self.index = moved_index(self.index, from, to);
         }
         self.queue_revision += 1;
@@ -948,28 +1097,109 @@ impl Playback {
         cx.notify();
     }
 
-    /// Adds `items`, in order, at the end of the queue; starts them when nothing is queued.
-    pub fn queue_last(&mut self, items: Vec<QueueItem>, cx: &mut Context<Self>) {
-        if items.is_empty() {
+    /// Adds `items`, in order, at the end of the queue; starts them when nothing is queued. Dropped while
+    /// `queue_locked`, unless by the lock's `owner`: a followed room extending its own queue.
+    pub fn queue_last(&mut self, items: Vec<QueueItem>, owner: bool, cx: &mut Context<Self>) {
+        if items.is_empty() || (self.queue_locked && !owner) {
             return;
         }
         if self.queue.is_empty() {
-            self.play_queue(items, 0, None, cx);
+            self.play_queue(items, 0, None, QueueOrigin::Unknown, cx);
             return;
         }
-        self.queue.extend(items);
+        self.add(items, None, owner, cx);
+    }
+
+    /// The JVM `Player.add`: `items`, in order, at `at` (the end when `None`), the current item playing on; a queue
+    /// that was empty gets them without starting them. Dropped while `queue_locked`, unless by the lock's `owner`.
+    pub fn add(&mut self, items: Vec<QueueItem>, at: Option<usize>, owner: bool, cx: &mut Context<Self>) {
+        if items.is_empty() || (self.queue_locked && !owner) {
+            return;
+        }
+        let at = at.unwrap_or(self.queue.len()).min(self.queue.len());
+        let count = items.len();
+        let was_empty = self.queue.is_empty();
+        let entry_ids = self.mint_entry_ids(count);
+        self.queue.splice(at..at, items);
+        self.entry_ids.splice(at..at, entry_ids);
+        if was_empty {
+            self.index = 0;
+            self.nav.reset(0);
+        } else {
+            for _ in 0..count {
+                self.nav.inserted_at(at);
+            }
+            if self.index >= at {
+                self.index += count;
+            }
+        }
         self.queue_revision += 1;
         self.publish_queue(true, cx);
         cx.notify();
     }
 
-    /// Moves the item at `from` to `to`; the playing item keeps playing wherever it lands.
+    /// The queue becomes `items` without interrupting playback: the current item stays as it is, at `index`. For
+    /// the queue's owner, `queue_locked` or not (the JVM `Player.replaceAround`).
+    pub fn replace_around(&mut self, mut items: Vec<QueueItem>, index: usize, cx: &mut Context<Self>) {
+        let Some(current) = self.current() else { return };
+        items[index] = current.clone();
+        let current_id = self.entry_ids.get(self.index).copied();
+        let mut entry_ids = self.mint_entry_ids(items.len());
+        if let Some(current_id) = current_id {
+            entry_ids[index] = current_id;
+        }
+        self.queue = items;
+        self.entry_ids = entry_ids;
+        self.index = index;
+        self.queue_revision += 1;
+        self.nav.reset(index);
+        self.publish_queue(true, cx);
+        cx.notify();
+    }
+
+    /// The JVM `Player.setQueueAround`: [`Self::set_queue`] from `index`, except that the current item, which `items`
+    /// holds at `index`, plays on as it is (position, play/pause, loading) unless it has ended or failed. Its entry
+    /// keeps its id.
+    pub fn set_queue_around(
+        &mut self,
+        items: Vec<QueueItem>,
+        index: usize,
+        source: Option<NextQueueSource>,
+        origin: QueueOrigin,
+        cx: &mut Context<Self>,
+    ) {
+        if items.is_empty()
+            || self.current().is_none()
+            || self.state.is_ended()
+            || matches!(self.state, PlaybackState::Error(_))
+        {
+            return self.set_queue(items, index, 0, None, true, source, origin, cx);
+        }
+        self.origin = origin;
+        self.attach_source(source);
+        self.queue_id = uuid::Uuid::new_v4().to_string();
+        let index = index.min(items.len() - 1);
+        self.replace_around(items, index, cx);
+    }
+
+    /// Prepares the item an auto-advance plays now, not only near the current item's end: for a next
+    /// item known well ahead. Holds until the current item changes, the next item changing included
+    /// (the JVM `Player.preloadNext`).
+    pub fn preload_next(&mut self, cx: &mut Context<Self>) {
+        self.preload_now_generation = Some(self.load_generation);
+        self.maybe_preload_next(cx);
+    }
+
+    /// Moves the item at `from` to `to`; the playing item keeps playing wherever it lands. Dropped while
+    /// `queue_locked`.
     pub fn move_item(&mut self, from: usize, to: usize, cx: &mut Context<Self>) {
-        if from >= self.queue.len() || to >= self.queue.len() || from == to {
+        if from >= self.queue.len() || to >= self.queue.len() || from == to || self.queue_locked {
             return;
         }
         let item = self.queue.remove(from);
         self.queue.insert(to, item);
+        let entry_id = self.entry_ids.remove(from);
+        self.entry_ids.insert(to, entry_id);
         self.index = moved_index(self.index, from, to);
         self.nav.moved(from, to);
         self.queue_revision += 1;
@@ -977,15 +1207,23 @@ impl Playback {
         cx.notify();
     }
 
-    /// Replaces the queue with `item` and its radio.
+    /// Replaces the queue with `item` and its radio. The video playing now plays on; paused, it resumes.
     pub fn start_radio(&mut self, item: QueueItem, cx: &mut Context<Self>) {
         let Some(video_id) = item.video_id().map(str::to_owned) else { return };
         let items = vec![item];
         let request = QueueRequest::new("radio", &items, 0, Some(format!("radio:{video_id}")), None);
         self.start_once(request, cx, move |playback, cx| {
-            playback.queue = items;
-            playback.index = 0;
-            playback.start_queue(Some(NextQueueSource::radio(&video_id, queue_source_log(cx))), cx);
+            let source = Some(NextQueueSource::radio(&video_id, queue_source_log(cx)));
+            if playback.current().and_then(QueueItem::video_id) == Some(video_id.as_str()) {
+                playback.set_queue_around(items, 0, source, QueueOrigin::Radio, cx);
+                if !playback.play_when_ready {
+                    playback.play(cx);
+                }
+            } else {
+                playback.queue = items;
+                playback.index = 0;
+                playback.start_queue(source, QueueOrigin::Radio, cx);
+            }
         });
     }
 
@@ -1024,6 +1262,8 @@ impl Playback {
         }
         self.attach_source(None);
         self.queue.clear();
+        self.entry_ids.clear();
+        self.queue_id.clear();
         self.queue_revision += 1;
         self.index = 0;
         self.stop_active(cx);
@@ -1032,12 +1272,14 @@ impl Playback {
         cx.notify();
     }
 
-    /// Takes the item at `index` out of the queue; removing the playing one moves on.
+    /// Takes the item at `index` out of the queue; removing the playing one moves on. Dropped while
+    /// `queue_locked`.
     pub fn remove_at(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index >= self.queue.len() {
+        if index >= self.queue.len() || self.queue_locked {
             return;
         }
         self.queue.remove(index);
+        self.entry_ids.remove(index);
         self.queue_revision += 1;
         let was_current = index == self.index;
         if index < self.index {
@@ -1058,13 +1300,6 @@ impl Playback {
             }
         }
         cx.notify();
-    }
-
-    /// Seeks by `delta_ms` from where playback is, within the item.
-    pub fn seek_by(&mut self, delta_ms: i64, cx: &mut Context<Self>) {
-        let target = (self.position_ms + delta_ms).max(0);
-        let target = if self.duration_ms > 0 { target.min(self.duration_ms) } else { target };
-        self.seek(target, cx);
     }
 
     /// Captions on or off, on the active engine; the YouTube bundle keeps the choice across videos.
@@ -1222,9 +1457,15 @@ impl Playback {
         cx.notify();
     }
 
-    /// Plays `items` in order from `index`.
     /// Plays `items` from `index`; `shuffle` sets the mode first, `None` keeps it (the JVM playLocal).
-    pub fn play_queue(&mut self, items: Vec<QueueItem>, index: usize, shuffle: Option<bool>, cx: &mut Context<Self>) {
+    pub fn play_queue(
+        &mut self,
+        items: Vec<QueueItem>,
+        index: usize,
+        shuffle: Option<bool>,
+        origin: QueueOrigin,
+        cx: &mut Context<Self>,
+    ) {
         let index = index.min(items.len().saturating_sub(1));
         let request = QueueRequest::new("library", &items, index, None, shuffle);
         self.start_once(request, cx, move |playback, cx| {
@@ -1233,7 +1474,7 @@ impl Playback {
             }
             playback.index = index;
             playback.queue = items;
-            playback.start_queue(None, cx);
+            playback.start_queue(None, origin, cx);
         });
     }
 
@@ -1285,6 +1526,7 @@ impl Playback {
             return;
         }
         self.position_ms = position_ms;
+        self.pending_start.clear();
         match self.active {
             Some(Active::Local) => self.send_local(LocalCommand::Seek(position_ms)),
             _ => self.command(cx, move |engine, log| async move { engine.player_seek(position_ms, &log).await }),
@@ -1335,7 +1577,7 @@ impl Playback {
         if self.sleep_after_current {
             self.sleep_after_current = false;
             self.play_when_ready = false;
-            if self.nav.loop_mode == LoopMode::One {
+            if self.nav.effective_loop_mode() == LoopMode::One {
                 self.ended_generation = Some(self.load_generation);
                 self.load_current(cx);
                 return;
@@ -1391,6 +1633,13 @@ impl Playback {
         cx.notify();
     }
 
+    /// The JVM `Player.stop`: the intent goes to paused and the engine lets go of the item; the queue stays.
+    pub fn stop(&mut self, cx: &mut Context<Self>) {
+        self.play_when_ready = false;
+        self.stop_active(cx);
+        cx.notify();
+    }
+
     /// The JVM PlayerImpl.pause: the intent goes to paused whatever state the engine is in.
     pub fn pause(&mut self, cx: &mut Context<Self>) {
         self.play_when_ready = false;
@@ -1419,6 +1668,24 @@ impl Playback {
         self.save_setting(SHUFFLE_KEY, if shuffle { "1" } else { "0" }.to_owned(), cx);
         self.publish_queue(true, cx);
         cx.notify();
+    }
+
+    /// With a `loop_mode`, the queue plays in order with it without touching `nav`'s loop mode and shuffle,
+    /// which apply again once unlocked (`None`; the JVM `Player.setOrderLock`).
+    pub fn set_order_lock(&mut self, loop_mode: Option<LoopMode>, cx: &mut Context<Self>) {
+        if self.nav.order_lock == loop_mode {
+            return;
+        }
+        self.nav.order_lock = loop_mode;
+        self.publish_queue(true, cx);
+        cx.notify();
+    }
+
+    /// While `locked`, the queue is its owner's (a followed room): `queue_last` but the owner's, `queue_next`,
+    /// `move_next`, `move_item` and `remove_at` are dropped; a new queue still replaces it (the JVM
+    /// `Player.setQueueLocked`).
+    pub fn set_queue_locked(&mut self, locked: bool) {
+        self.queue_locked = locked;
     }
 
     /// Pauses after `duration`; none disarms. Disarms the end-of-track sleep.
@@ -1621,20 +1888,39 @@ impl Playback {
         cx.notify();
     }
 
+    /// A multiplier on the engines' volume, 0..=1, for fades: apart from `volume`, and not saved (the JVM
+    /// `Player.setFadeGain`).
+    pub fn set_fade_gain(&mut self, gain: f32) {
+        let clamped = gain.clamp(0.0, 1.0);
+        if self.fade_gain == clamped {
+            return;
+        }
+        self.fade_gain = clamped;
+        self.apply_volume();
+    }
+
+    /// A multiplier on the engines' speed, 0.9..=1.1, pitch kept, for small corrections: apart from
+    /// `effects` and `rate_locked`, and not saved (the JVM `Player.setRateNudge`).
+    pub fn set_rate_nudge(&mut self, rate: f32, cx: &mut Context<Self>) {
+        let clamped = rate.clamp(0.9, 1.1);
+        if self.rate_nudge == clamped {
+            return;
+        }
+        let before = self.engine_effects();
+        self.rate_nudge = clamped;
+        self.apply_effects(before, cx);
+    }
+
     /// Applies and saves speed, pitch and tone for both engines.
     pub fn set_effects(&mut self, effects: AudioEffects, cx: &mut Context<Self>) {
         if self.effects == effects {
             return;
         }
-        let speed_changed = (self.effects.speed, self.effects.pitch) != (effects.speed, effects.pitch);
+        let before = self.engine_effects();
         self.effects = effects;
-        self.send_local(LocalCommand::Effects(effects));
+        self.apply_effects(before, cx);
         if let Some(session) = &self.session {
             session.host.set_tone(&effects.tone);
-        }
-        if speed_changed && self.active == Some(Active::YouTube) {
-            let (speed, pitch) = (effects.speed, effects.pitch);
-            self.command(cx, move |engine, log| async move { engine.player_set_speed_pitch(speed, pitch, &log).await });
         }
         let graph = cx.global::<AppGraph>();
         let (settings, log) = (graph.settings.clone(), graph.log.fork("audio-effects"));
@@ -1650,6 +1936,40 @@ impl Playback {
             }
         });
         cx.notify();
+    }
+
+    /// While `locked`, both engines play at speed 1 and pitch 1 without touching `effects`: the saved
+    /// speed and pitch apply again once unlocked (the JVM `Player.setRateLocked`).
+    pub fn set_rate_locked(&mut self, locked: bool, cx: &mut Context<Self>) {
+        if self.rate_locked == locked {
+            return;
+        }
+        let before = self.engine_effects();
+        self.rate_locked = locked;
+        self.apply_effects(before, cx);
+        cx.notify();
+    }
+
+    /// What the engines play: `effects` with speed and pitch 1 while `rate_locked`, the speed times
+    /// `rate_nudge` (the JVM engineConfig).
+    fn engine_effects(&self) -> AudioEffects {
+        let pitch = if self.rate_locked { 1.0 } else { self.effects.pitch };
+        AudioEffects { speed: self.speed() * self.rate_nudge, pitch, ..self.effects }
+    }
+
+    /// The speed the engines play at but for `rate_nudge`, which is too small and brief to tell the OS.
+    pub fn speed(&self) -> f32 {
+        if self.rate_locked { 1.0 } else { self.effects.speed }
+    }
+
+    /// Hands the engines `engine_effects`, the YouTube one only when its speed or pitch moved from `before`.
+    fn apply_effects(&mut self, before: AudioEffects, cx: &mut Context<Self>) {
+        let effects = self.engine_effects();
+        self.send_local(LocalCommand::Effects(effects));
+        if (before.speed, before.pitch) != (effects.speed, effects.pitch) && self.active == Some(Active::YouTube) {
+            let (speed, pitch) = (effects.speed, effects.pitch);
+            self.command(cx, move |engine, log| async move { engine.player_set_speed_pitch(speed, pitch, &log).await });
+        }
     }
 
     fn apply_youtube_tone(&self) {
@@ -1675,9 +1995,9 @@ impl Playback {
         let (gain, local_gain) =
             if self.stable_volume { (softened_loudness_gain(self.gain), self.local_gain) } else { (1.0, 1.0) };
         if let Some(session) = &self.session {
-            session.host.set_volume(self.volume * gain);
+            session.host.set_volume(self.volume * self.fade_gain * gain);
         }
-        self.send_local(LocalCommand::Volume(self.volume * local_gain));
+        self.send_local(LocalCommand::Volume(self.volume * self.fade_gain * local_gain));
     }
 
     fn send_local(&self, command: LocalCommand) {
@@ -1710,6 +2030,10 @@ impl Playback {
     pub fn set_skip_segments(&mut self, key: String, segments: Vec<(i64, i64)>) {
         let usable: Vec<(i64, i64)> = segments.into_iter().filter(|(start, end)| end - start >= MIN_SKIP_MS).collect();
         self.skip_segments = (!usable.is_empty()).then_some((key, usable));
+    }
+
+    pub fn clear_skip_segments(&mut self) {
+        self.skip_segments = None;
     }
 
     /// The JVM skipSponsorLoop: a span is skipped when the play-head is in its start second (or
@@ -1798,7 +2122,7 @@ impl Playback {
         if duration_ms <= 0 || end < duration_ms - OUTRO_TOLERANCE_MS {
             return false;
         }
-        self.nav.loop_mode != LoopMode::One && !self.live && self.prepare_next_index.is_some()
+        self.nav.effective_loop_mode() != LoopMode::One && !self.live && self.prepare_next_index.is_some()
     }
 
     /// The JVM `loopsTrack`: Loop One restarts at an outro span, since a seek onto the MSE tail stalls
@@ -1807,7 +2131,7 @@ impl Playback {
         if duration_ms <= 0 || end < duration_ms - OUTRO_TOLERANCE_MS || self.live {
             return false;
         }
-        self.nav.loop_mode == LoopMode::One && !self.sleep_after_current
+        self.nav.effective_loop_mode() == LoopMode::One && !self.sleep_after_current
     }
 
     /// The JVM refreshPrepareNext: peeks the item an auto-advance plays and re-arms its preload; on a
@@ -1835,7 +2159,12 @@ impl Playback {
     fn shuffle_pick_lands_unloaded(&self) -> bool {
         let Some(more) = &self.more else { return false };
         let Some(total) = more.total_count else { return false };
-        if !self.nav.shuffle || self.nav.has_up_next() || !more.has_more || more.loading || more.error.is_some() {
+        if !self.nav.effective_shuffle()
+            || self.nav.has_up_next()
+            || !more.has_more
+            || more.loading
+            || more.error.is_some()
+        {
             return false;
         }
         let unloaded = total.max(0) as usize;
@@ -1846,8 +2175,8 @@ impl Playback {
         rand::Rng::random_range(&mut rand::rng(), 0..unplayed + unloaded) < unloaded
     }
 
-    /// The JVM maybePreloadNext: in the last 10 s of the content, playing, cue the next item on its
-    /// engine, once; never for a live item or under Loop One. A YouTube item is cued with the bundle's
+    /// The JVM maybePreloadNext: in the last 10 s of the content (any time after `preload_next`),
+    /// playing, cue the next item on its engine, once; never for a live item or under Loop One. A YouTube item is cued with the bundle's
     /// `player/preload`, booting the session first when there is none; the local player has no
     /// second-item cue (the JVM JvmLocalPlayer's is a no-op), so it is only started.
     fn maybe_preload_next(&mut self, cx: &mut Context<Self>) {
@@ -1855,7 +2184,7 @@ impl Playback {
             return;
         }
         let Some(next_index) = self.prepare_next_index else { return };
-        if self.live || self.nav.loop_mode == LoopMode::One {
+        if self.live || self.nav.effective_loop_mode() == LoopMode::One {
             self.prepare_next_armed = true;
             return;
         }
@@ -1867,7 +2196,13 @@ impl Playback {
         if duration <= 0 {
             return;
         }
-        if self.position_ms > duration || self.content_end_ms(duration) - self.position_ms > PRELOAD_LEAD_MS {
+        let early = self.preload_now_generation == Some(self.load_generation);
+        // Until the current video reports progress, the state is still the last load's.
+        if early && self.loading_video.is_some() {
+            return;
+        }
+        if !early && (self.position_ms > duration || self.content_end_ms(duration) - self.position_ms > PRELOAD_LEAD_MS)
+        {
             return;
         }
         let Some(next) = self.queue.get(next_index) else { return };
@@ -1892,8 +2227,9 @@ impl Playback {
         request.start_position_ms = std::mem::take(&mut self.start_position_ms);
         request.viewport = self.viewport;
         request.play_when_ready = self.play_when_ready;
-        request.speed = self.effects.speed;
-        request.pitch = self.effects.pitch;
+        let effects = self.engine_effects();
+        request.speed = effects.speed;
+        request.pitch = effects.pitch;
         if self.video {
             request.quality = Some(self.quality_preferred.clone());
             request.audio_only = false;
@@ -2034,6 +2370,7 @@ impl Playback {
         }
         self.loading_video = Some(video_id.clone());
         let request = self.load_request(&video_id);
+        self.pending_start.load(request.start_position_ms);
         self.load_command(cx, video_id.clone(), move |engine, log| async move {
             engine.player_load(&request, &log).await.map(|_| ())
         });
@@ -2068,7 +2405,7 @@ impl Playback {
         if self.local.is_none() {
             self.local = LocalEngine::start();
             self.apply_volume();
-            self.send_local(LocalCommand::Effects(self.effects));
+            self.send_local(LocalCommand::Effects(self.engine_effects()));
         }
     }
 
@@ -2434,7 +2771,10 @@ impl Playback {
                 self.loaded_video = video_id;
             }
             if for_current && !matches!(self.state, PlaybackState::Error(_)) {
-                self.position_ms = field_i64(progress, &["progress", "positionMs"]);
+                let playing =
+                    matches!(self.state, PlaybackState::Prepared { play_when_ready: true, buffering: false, .. });
+                self.position_ms =
+                    self.pending_start.position(field_i64(progress, &["progress", "positionMs"]), playing);
                 self.buffered_ms = field_i64(progress, &["bufferedMs"]);
                 let duration = field_i64(progress, &["duration", "durationMs"]);
                 if duration > 0 {
@@ -2616,7 +2956,9 @@ impl Playback {
         let resume_token = self.source.as_ref().and_then(NextQueueSource::resume_token);
         let (first_new, page_len) = (self.queue.len(), page.items.len());
         if page_len > 0 {
+            let entry_ids = self.mint_entry_ids(page_len);
             self.queue.extend(page.items);
+            self.entry_ids.extend(entry_ids);
             self.queue_revision += 1;
         }
         let loaded = self.queue.len() as i32;
@@ -2626,7 +2968,7 @@ impl Playback {
             more.total_count = if page.has_more { total_count.or(more.total_count) } else { Some(loaded) };
             more.resume_token = resume_token.filter(|_| page.has_more);
         }
-        if pick_next && page_len > 0 && self.nav.shuffle {
+        if pick_next && page_len > 0 && self.nav.effective_shuffle() {
             self.prepare_next_index = Some(first_new + rand::Rng::random_range(&mut rand::rng(), 0..page_len));
             self.prepare_next_armed = false;
             self.next_from_page = true;
@@ -2639,7 +2981,7 @@ impl Playback {
     }
 }
 
-fn queue_source_log(cx: &App) -> ym_common::log::Logger {
+pub(crate) fn queue_source_log(cx: &App) -> ym_common::log::Logger {
     cx.global::<AppGraph>().log.fork("queue-source")
 }
 
@@ -2651,13 +2993,6 @@ fn softened_loudness_gain(gain: f32) -> f32 {
 
 fn field_i64(object: &Value, names: &[&str]) -> i64 {
     names.iter().find_map(|name| object.get(*name).and_then(Value::as_i64)).unwrap_or(0)
-}
-
-impl Playback {
-    /// The loaded share of a streamed item, for the seek bars' loading band.
-    pub fn buffered_fraction(&self) -> f32 {
-        if self.duration_ms > 0 { (self.buffered_ms as f32 / self.duration_ms as f32).clamp(0., 1.) } else { 0. }
-    }
 }
 
 /// A seek bar's loaded band: the accent at the JVM SlimSeekBar's 35% under the slider's track,

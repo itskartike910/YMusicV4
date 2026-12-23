@@ -19,15 +19,16 @@ import io.ymusic.ui.resources.menu_play
 import io.ymusic.ui.resources.menu_play_single
 import io.ymusic.ui.resources.queue_last
 import io.ymusic.ui.resources.queue_next
-import org.jetbrains.compose.resources.stringResource
+import io.ymusic.ui.strings.stringResource
 
 /**
  * How to play a video shared to the app (Android's "Play" share target): play it with its radio,
  * alone, or queue it next / last. [onPick] gets null on cancel. Self-contained for a shell activity
- * that has no [App] around it: language and theme come from [settings].
+ * that has no [App] around it: language and theme come from [settings]; [queueLocked] is the app's
+ * [AppGraph.ymixFollowing], which leaves the queue rows out.
  */
 @Composable
-fun LinkPlayChooser(settings: SettingsStore, onPick: (LinkAction?) -> Unit) {
+fun LinkPlayChooser(settings: SettingsStore, queueLocked: Boolean = false, onPick: (LinkAction?) -> Unit) {
     val tag = settings.flow(AppSettings.uiLanguage).value.ifBlank { defaultUiLanguageTag() }
     remember(tag) { applyUiLocale(tag) }
     val palette = designPaletteFor(
@@ -46,8 +47,10 @@ fun LinkPlayChooser(settings: SettingsStore, onPick: (LinkAction?) -> Unit) {
             Column {
                 ChooserRow(stringResource(Res.string.menu_play)) { onPick(LinkAction.OPEN) }
                 ChooserRow(stringResource(Res.string.menu_play_single)) { onPick(LinkAction.PLAY_SINGLE) }
-                ChooserRow(stringResource(Res.string.queue_next)) { onPick(LinkAction.QUEUE_NEXT) }
-                ChooserRow(stringResource(Res.string.queue_last)) { onPick(LinkAction.QUEUE_LAST) }
+                if (!queueLocked) {
+                    ChooserRow(stringResource(Res.string.queue_next)) { onPick(LinkAction.QUEUE_NEXT) }
+                    ChooserRow(stringResource(Res.string.queue_last)) { onPick(LinkAction.QUEUE_LAST) }
+                }
             }
         }
     }

@@ -4,6 +4,7 @@ import io.ymusic.imageloader.ImageLoader
 import io.ymusic.player.PlayableItem
 import io.ymusic.player.Player
 import io.ymusic.player.isPlaying
+import io.ymusic.ui.PlayerTransport
 import io.ymusic.ui.youtubeThumbUrl
 import kmpcommon.log.Logger
 import kotlinx.coroutines.CancellationException
@@ -92,11 +93,13 @@ interface DesktopMediaSession {
 /**
  * Wire [player] to the OS media surface: state flows out on every identity change (track, playing,
  * duration, speed) and on position jumps the OS cannot extrapolate (seeks); commands flow back in
- * on [scope]'s main dispatcher. Returns null when this OS has no backend.
+ * on [scope]'s main dispatcher, seeks and skips through [transport]. Returns null when this OS has no
+ * backend.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 fun connectMediaSession(
     player: Player,
+    transport: PlayerTransport,
     scope: CoroutineScope,
     imageLoader: ImageLoader? = null,
     logger: Logger? = null,
@@ -117,15 +120,15 @@ fun connectMediaSession(
             }
 
             override fun next() {
-                scope.launch { player.skipNext() }
+                scope.launch { transport.skipNext() }
             }
 
             override fun previous() {
-                scope.launch { player.skipPrev() }
+                scope.launch { transport.skipPrev() }
             }
 
             override fun seekTo(positionMs: Long) {
-                scope.launch { player.seekTo(positionMs) }
+                scope.launch { transport.seekTo(positionMs) }
             }
 
             override fun raise() {
@@ -145,7 +148,8 @@ fun connectMediaSession(
     scope.launch {
         var last: MediaSessionState? = null
         var lastAtMs = 0L
-        combine(player.status, player.queue, player.progress, player.config, localArtwork) { status, queue, progress, config, art ->
+        val speed = combine(player.config, player.rateLocked) { config, locked -> if (locked) 1f else config.speed }
+        combine(player.status, player.queue, player.progress, speed, localArtwork) { status, queue, progress, speed, art ->
             val item = queue.currentItem
             val video = item as? PlayableItem.YtMedia
             MediaSessionState(
@@ -157,7 +161,7 @@ fun connectMediaSession(
                 playing = status.state.isPlaying(),
                 positionMs = progress.positionMs,
                 durationMs = progress.durationMs.takeIf { it > 0 },
-                speed = config.speed,
+                speed = speed,
                 hasItem = item != null,
             )
         }.collect { state ->

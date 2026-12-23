@@ -55,6 +55,16 @@ interface Player {
     /** SponsorBlock ranges for the current item; empty when none are armed. */
     val skipSegments: StateFlow<List<SkipSegment>>
 
+    /** [setRateLocked]: the engines play at speed 1 and pitch 1, whatever [config] holds. */
+    val rateLocked: StateFlow<Boolean>
+
+    /** [setOrderLock]: the queue plays in order with this loop mode, whatever [QueueState.loopMode] and
+     *  [QueueState.shuffle] hold. Null while unlocked. */
+    val orderLock: StateFlow<LoopMode?>
+
+    /** [setQueueLocked]: only the queue's owner changes the queue. */
+    val queueLocked: StateFlow<Boolean>
+
     /** Replace the queue and load [playIndex]. An empty [items] clears and stops. [queueId] becomes
      *  [QueueState.queueId] — pass a saved queue's id to resume it as the same queue; null mints one.
      *  [source] grows the queue past [items] (see [QueueSource]). [origin] labels it in the log. */
@@ -71,25 +81,47 @@ interface Player {
     /** Fetch the queue source's next page now (the queue's "Load more" / retry). No-op without one. */
     fun loadMore()
 
-    /** Append (or insert at [at]) without interrupting playback. */
-    fun add(items: List<PlayableItem>, at: Int? = null)
+    /** Append (or insert at [at]) without interrupting playback. Dropped while [queueLocked], unless by the
+     *  lock's [owner]: a followed room extending its own queue. */
+    fun add(items: List<PlayableItem>, at: Int? = null, owner: Boolean = false)
 
-    /** Insert right after the current item. */
+    /** The queue becomes [items] without interrupting playback: the current item stays as it is, at
+     *  [currentIndex]. For the queue's owner, [queueLocked] or not. */
+    fun replaceAround(items: List<PlayableItem>, currentIndex: Int)
+
+    /** [setQueue] from [currentIndex], except that the current item, which [items] holds at [currentIndex], plays on
+     *  as it is (position, play/pause, loading) unless it has ended or failed. Its entry keeps its id. */
+    fun setQueueAround(
+        items: List<PlayableItem>,
+        currentIndex: Int,
+        source: QueueSource? = null,
+        origin: QueueOrigin = QueueOrigin.Unknown,
+    )
+
+    /** Prepares the item an auto-advance plays now, not only near the current item's end: for a next
+     *  item known well ahead. Holds until the current item changes, the next item changing included. */
+    fun preloadNext()
+
+    /** Insert right after the current item. Dropped while [queueLocked]. */
     fun addToPlayNext(items: List<PlayableItem>)
 
-    /** Move the queued item at [index] to play next, after anything already queued to play next. */
+    /** Move the queued item at [index] to play next, after anything already queued to play next. Dropped while
+     *  [queueLocked]. */
     fun moveToPlayNext(index: Int)
 
+    /** Dropped while [queueLocked]. */
     fun move(from: Int, to: Int)
 
     /** Move the `[fromIndex, toIndex)` block so it starts at [newIndex] (post-removal indexing —
      *  media3's moveMediaItems contract). STRICT: an invalid range throws — a boundary relaying
-     *  cross-process edits against a possibly-stale queue snapshot clamps before calling. */
+     *  cross-process edits against a possibly-stale queue snapshot clamps before calling. Dropped while
+     *  [queueLocked]. */
     fun move(fromIndex: Int, toIndex: Int, newIndex: Int)
 
+    /** Dropped while [queueLocked]. */
     fun removeAt(index: Int)
 
-    /** Remove the `[fromIndex, toIndex)` range. Same strict contract as range [move]. */
+    /** Remove the `[fromIndex, toIndex)` range. Same strict contract as range [move]. Dropped while [queueLocked]. */
     fun remove(fromIndex: Int, toIndex: Int)
 
     fun clearQueue()
@@ -130,6 +162,14 @@ interface Player {
 
     fun setShuffle(enabled: Boolean)
 
+    /** With a [loopMode], the queue plays in order with it without touching [QueueState]: its
+     *  [QueueState.loopMode] and [QueueState.shuffle] apply again once unlocked (null). */
+    fun setOrderLock(loopMode: LoopMode?)
+
+    /** While [locked], the queue is its owner's (a followed room): [add] but the owner's, [addToPlayNext],
+     *  [moveToPlayNext], [move], [removeAt] and [remove] are dropped. [setQueue] still replaces it. */
+    fun setQueueLocked(locked: Boolean)
+
     /** Last applied volume. Write pushes [PlaybackConfig]; not a flow. */
     var volume: Float
 
@@ -145,9 +185,26 @@ interface Player {
     /** Last applied playback speed. Write pushes [PlaybackConfig]; not a flow. */
     var speed: Float
 
+    /** While [locked], the engines play at speed 1 and pitch 1 without touching [config]: its speed and
+     *  pitch apply again once unlocked. */
+    fun setRateLocked(locked: Boolean)
+
+    /** A multiplier on the engines' volume, 0..1, for fades: apart from [config]'s volume and ducking, and not saved. */
+    fun setFadeGain(gain: Float)
+
+    /** A multiplier on the engines' speed, 0.9..1.1, pitch kept, for small corrections: apart from [config]'s speed
+     *  and [setRateLocked], and not saved. */
+    fun setRateNudge(rate: Float)
+
     fun setPitch(pitch: Float)
 
     fun setEqBands(bands: List<Float>)
+
+    /** Sets band [index] of [PlaybackConfig.eqBands], the others as they are. */
+    fun setEqBand(index: Int, db: Float) {
+        val bands = config.value.eqBands
+        setEqBands(List(maxOf(bands.size, index + 1)) { if (it == index) db else bands.getOrElse(it) { 0f } })
+    }
 
     fun setBassBoost(db: Float)
 
@@ -210,6 +267,12 @@ interface Player {
      * Writes up to [out].size samples and returns the count; 0 when idle.
      */
     fun pcmLevels(out: FloatArray): Int = 0
+
+    /**
+     * The waveform being heard: the newest mono samples in -1..1, oldest first, up to [out].size.
+     * Returns the count; 0 when idle or unsupported.
+     */
+    fun pcmWave(out: FloatArray): Int = 0
 
     /** Pictures presented by the active engine since attach. 0 when the backend has no counter. */
     fun presentedFrames(): Int = 0

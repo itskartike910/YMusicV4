@@ -16,7 +16,8 @@ import kotlinx.coroutines.launch
 /**
  * Watches the current queue item and arms [io.ymusic.player.Player.setSkipSegments] from
  * [AppGraph.sponsorBlock], keyed by [io.ymusic.player.PlayableItem.videoId] so downloaded files skip too.
- * Reloads when the enable setting or per-video whitelist changes.
+ * Reloads when the enable setting or per-video whitelist changes. A track that is a ymix room's play
+ * ([AppGraph.ymixPlayVideoId]) is left alone: [io.ymusic.ui.YmixLive] arms the room's own intro/outro skips on it.
  */
 class SponsorBlockCoordinator(
     private val graph: AppGraph,
@@ -28,14 +29,16 @@ class SponsorBlockCoordinator(
         scope.launch {
             var fetchJob: Job? = null
             combine(
-                graph.player.queue.map { it.currentItem }.distinctUntilChanged(),
+                graph.localPlayer.queue.map { it.currentItem }.distinctUntilChanged(),
                 graph.sponsorBlock.changes,
                 graph.settings.flow(AppSettings.sponsorBlockEnabled),
-            ) { item, _, _ -> item }
-                .collect { item ->
+                graph.ymixPlayVideoId,
+            ) { item, _, _, roomVideoId -> item to roomVideoId }
+                .collect { (item, roomVideoId) ->
                     fetchJob?.cancel()
+                    if (item != null && item.videoId == roomVideoId) return@collect
                     if (item == null) {
-                        graph.player.clearSkipSegments()
+                        graph.localPlayer.clearSkipSegments()
                         return@collect
                     }
                     fetchJob = launch {
@@ -47,8 +50,10 @@ class SponsorBlockCoordinator(
                             log?.log(Logger.Level.WARN, "getSkipSegments failed", e)
                             emptyList()
                         }
-                        if (graph.player.queue.value.currentItem == item) {
-                            graph.player.setSkipSegments(item, segments.toPlayerSkipSegments())
+                        // Read at the source: the room's play may have been armed since this load began.
+                        val roomVideoId = graph.ymix.value?.localLive?.livePlay?.value?.videoId
+                        if (graph.localPlayer.queue.value.currentItem == item && item.videoId != roomVideoId) {
+                            graph.localPlayer.setSkipSegments(item, segments.toPlayerSkipSegments())
                         }
                     }
                 }

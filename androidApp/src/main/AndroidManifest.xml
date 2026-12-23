@@ -25,9 +25,12 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
 
-    <!-- Android 11+ package visibility: premium is "the Support Development app is installed", and
-         Donate starts its donation screen. The folder picker tells a disabled system Files app from a missing one. -->
+    <!-- Android 11+ package visibility: the legacy Premium is "the Support Development app is installed". The folder picker
+         tells a disabled system Files app from a missing one. The two com.kapp.youtube apps are YMusic V3, for its export
+         provider (AndroidLegacyImportSource). -->
     <queries>
+        <package android:name="com.kapp.youtube.final" />
+        <package android:name="com.kapp.youtube.cast.support.final" />
         <package android:name="com.kdev.ymusic.support" />
         <package android:name="com.google.android.documentsui" />
         <package android:name="com.android.documentsui" />
@@ -72,6 +75,8 @@
     <application
         android:name=".YMusicApplication"
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:largeHeap="true"
         android:requestLegacyExternalStorage="true"
         android:usesCleartextTraffic="${usesCleartextTraffic}"
@@ -87,6 +92,7 @@
             android:launchMode="singleTask"
             android:supportsPictureInPicture="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|density|uiMode"
+            android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.YMusicV4">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

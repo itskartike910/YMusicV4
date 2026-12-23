@@ -257,13 +257,7 @@ fn arrows<E: InteractiveElement>(element: E, sideways: bool) -> E {
 fn on_menu_key<E: InteractiveElement>(slot: &Rc<Slot>, menu: Option<FocusHandle>, element: E) -> E {
     let slot = slot.clone();
     on_arrows(element).on_key_down(move |event: &KeyDownEvent, window, cx| {
-        let modifiers = &event.keystroke.modifiers;
-        let pressed = match event.keystroke.key.as_str() {
-            "f10" => modifiers.shift,
-            "menu" => !modifiers.shift,
-            _ => false,
-        };
-        if !pressed || modifiers.platform || modifiers.control || modifiers.alt || !slot.handle.is_focused(window) {
+        if !is_menu_key(&event.keystroke) || !slot.handle.is_focused(window) {
             return;
         }
         if let Some(menu) = &menu {
@@ -271,6 +265,17 @@ fn on_menu_key<E: InteractiveElement>(slot: &Rc<Slot>, menu: Option<FocusHandle>
             cx.stop_propagation();
         }
     })
+}
+
+/// Shift+F10 or the Menu key: what opens the focused control's context menu.
+pub fn is_menu_key(keystroke: &Keystroke) -> bool {
+    let modifiers = &keystroke.modifiers;
+    let pressed = match keystroke.key.as_str() {
+        "f10" => modifiers.shift,
+        "menu" => !modifiers.shift,
+        _ => false,
+    };
+    pressed && !modifiers.platform && !modifiers.control && !modifiers.alt
 }
 
 /// Opens the dropdown menu of the button tracking `menu`, as Enter on it would, leaving focus where it
@@ -470,20 +475,26 @@ impl FocusList {
         self.button_in(index, button, None, cx)
     }
 
-    /// [`Self::button`] inside a horizontally scrolling row, `row`.
+    /// [`Self::button`] inside a horizontally scrolling row, `row`. A [`Self::menu_button`] made for
+    /// `index` in this build is its ⋮, opened as an item's.
     pub fn button_in(&self, index: usize, button: Button, row: Option<ScrollHandle>, cx: &App) -> Div {
         let handle = self.handle(index, cx);
-        // The button writes its own Tab flag to the handle; a list's stop keeps the list's.
-        let button = button.tab_stop(handle.tab_stop).track_focus(&handle);
         let slot = self.slot(index, cx);
+        let menu = slot.take_menu();
+        // The button writes its own Tab flag to the handle; a list's stop keeps the list's.
+        let button = button.tab_stop(handle.tab_stop).track_focus(&handle).when_some(menu.clone(), |button, menu| {
+            button.on_a11y_action(AccessibleAction::ShowContextMenu, move |_, window, cx| open_menu(&menu, window, cx))
+        });
         // A press on the button is the button's: a clickable row or bar around it must not take it too.
-        on_arrows(
+        on_menu_key(
+            &slot,
+            menu,
             div()
                 .relative()
                 .flex_shrink_0()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .child(button)
-                .child(self.tracker(slot, row)),
+                .child(self.tracker(slot.clone(), row)),
         )
     }
 
@@ -513,6 +524,36 @@ impl FocusList {
     /// that keeps focus while the rows above it go away.
     pub fn reveal(&self, index: usize, cx: &App) {
         self.slot(index, cx).was_focused.set(false);
+    }
+
+    /// The items were put in a new order from outside (item `i` was item `sources[i]`, `None` for a new one):
+    /// focus on an item, or on a control inside it, follows the item to its new place without scrolling to it,
+    /// as a keyed list's focus does.
+    pub fn follow_reorder(&self, sources: &[Option<usize>], window: &mut Window, cx: &mut App) {
+        let focused = {
+            let slots = self.slots.borrow();
+            let trailing = self.trailing.borrow();
+            slots.iter().position(|slot| slot.handle.is_focused(window)).map(|index| (index, None)).or_else(|| {
+                trailing.iter().find_map(|(index, controls)| {
+                    let control = controls.iter().position(|(handle, _)| handle.is_focused(window))?;
+                    Some((*index, Some((control, controls[control].1))))
+                })
+            })
+        };
+        let Some((from, control)) = focused else { return };
+        let Some(to) = sources.iter().position(|source| *source == Some(from)) else { return };
+        if to == from {
+            return;
+        }
+        let slot = self.slot(to, cx);
+        let handle = match control {
+            None => {
+                slot.was_focused.set(true);
+                slot.handle.clone()
+            }
+            Some((control, stop)) => self.trailing(to, control, stop, cx),
+        };
+        window.focus(&handle, cx);
     }
 
     /// Whether one of the list's stops holds focus.

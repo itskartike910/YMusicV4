@@ -18,8 +18,9 @@ import io.ymusic.dynamicengine.DynamicEngineManager
 import io.ymusic.dynamicengine.EMBEDDED_ENGINE_JS_VERSION
 import io.ymusic.dynamicengine.EMBEDDED_PLAYER_JS_VERSION
 import io.ymusic.dynamicengine.appleEngineCacheStore
-import io.ymusic.dynamicengine.embeddedEngineJsSource
+import io.ymusic.dynamicengine.engineJsSource
 import io.ymusic.dynamicengine.player.bindMseNativeLogs
+import io.ymusic.dynamicengine.playerJsSource
 import io.ymusic.imageloader.DiskScaledImageCache
 import io.ymusic.imageloader.ImageLoader
 import io.ymusic.imageloader.fileFetcher
@@ -37,6 +38,7 @@ import io.ymusic.remoteconfig.HttpApiService
 import io.ymusic.remoteconfig.RemoteConfig
 import io.ymusic.remoteconfig.RunningBundles
 import io.ymusic.remoteconfig.StatUsage
+import io.ymusic.remoteplay.HttpRemoteDevicesApi
 import io.ymusic.settings.AppSettings
 import io.ymusic.settings.anonymousDeviceId
 import io.ymusic.settings.flow
@@ -45,12 +47,16 @@ import io.ymusic.ui.App
 import io.ymusic.ui.AppGraph
 import io.ymusic.ui.AppHttpClients
 import io.ymusic.ui.CatalogueScreen
+import io.ymusic.ui.YmixClients
+import io.ymusic.ui.bundleConfig
 import io.ymusic.ui.ensureAppLanguage
 import io.ymusic.ui.playhistory.PlayHistoryStore
 import io.ymusic.ui.playhistory.playHistoryNativeDriver
 import io.ymusic.ui.sponsorblock.SqliteSponsorBlockStore
 import io.ymusic.ui.sponsorblock.sponsorBlockNativeDriver
 import io.ymusic.ui.startupFailedMessage
+import io.ymusic.ymix.HttpYmixApi
+import io.ymusic.ymusicaccount.HttpYmusicAccountApi
 import io.ymusic.ytmedia.YOUTUBE_USER_AGENT
 import io.ymusic.ytmedia.cache.DiskMediaBlobCache
 import io.ymusic.ytmedia.cache.MediaCache
@@ -115,17 +121,18 @@ private fun IosAppRoot() {
         g == null -> Center { CircularProgressIndicator() }
         else -> {
             LaunchedEffect(g) {
-                connectIosMediaSession(g.player, this, g.logger?.fork("now-playing"), g.imageLoader)
+                connectIosMediaSession(g.player, g.transport, this, g.ymixLocked, g.logger?.fork("now-playing"), g.imageLoader)
             }
             LaunchedEffect(g) {
                 combine(
                     g.settings.flow(AppSettings.enablePip),
                     g.pip.nowPlayingOpen,
                     g.pip.videoFullscreen,
-                    g.player.status,
-                    g.player.videoQuality,
+                    g.localPlayer.status,
+                    g.localPlayer.videoQuality,
                 ) { _, _, _, _, _ -> }
-                    .combine(g.player.config) { _, _ -> }
+                    .combine(g.localPlayer.config) { _, _ -> }
+                    .combine(g.ymixLocked) { _, _ -> }
                     .collect { iosNotifyPipPrepare() }
             }
             App(g, catalogue = if (DEBUG_BUILD) ({ CatalogueScreen() }) else null)
@@ -208,7 +215,15 @@ private suspend fun buildIosGraph(container: UIView): AppGraph {
     val engines = DynamicEngineManager(
         http.engine,
         appVersion = appVersionCode,
-        jsSource = embeddedEngineJsSource(),
+        jsSource = engineJsSource(
+            client = http.engine,
+            config = remoteConfig.bundleConfig(remoteConfig.engineJs),
+            publicKey = BUNDLE_PUBLIC_KEY,
+            fileSystem = FileSystem.SYSTEM,
+            directory = dataDir.resolve("engine-js"),
+            now = now,
+            logger = rootLogger,
+        ),
         logger = rootLogger,
         cookieJar = cookies,
         settings = settings,
@@ -291,6 +306,15 @@ private suspend fun buildIosGraph(container: UIView): AppGraph {
         videoSurface = mseSurface,
         main = engines,
         mediaProxy = mediaProxy,
+        playerJs = playerJsSource(
+            client = http.engine,
+            config = remoteConfig.bundleConfig(remoteConfig.playerJs),
+            publicKey = BUNDLE_PUBLIC_KEY,
+            fileSystem = FileSystem.SYSTEM,
+            directory = dataDir.resolve("player-js"),
+            now = now,
+            logger = rootLogger,
+        ),
         onPlayerJsVersion = { version ->
             runningBundles.player = version
             backgroundScope.launch { settings.put(AppSettings.lastLoadedPlayerJsVer, version) }
@@ -321,6 +345,15 @@ private suspend fun buildIosGraph(container: UIView): AppGraph {
         runningBundles = runningBundles,
         stats = stats,
         api = api,
+        ymixClients = { baseUrl ->
+            YmixClients(
+                HttpYmusicAccountApi(http.engine, baseUrl, "ios"),
+                HttpYmixApi(http.engine, baseUrl, "ios"),
+                HttpRemoteDevicesApi(http.engine, baseUrl, "ios"),
+            )
+        },
+        devYmixUrl = DEV_YMIX_URL.ifEmpty { null },
+        offersYmixShop = false,
         remoteConfig = remoteConfig.config,
         surfaceScalesDown = true,
         loginBrowser = { url, userAgent, state, onPageChanged, modifier ->
@@ -329,11 +362,14 @@ private suspend fun buildIosGraph(container: UIView): AppGraph {
         exportSessionCookies = { cookies.exportSessionCookies() },
         scanQrCode = { iosScanQrCode() },
         confirmDeviceOwner = { title, subtitle -> iosConfirmDeviceOwner(title, subtitle) },
+        deviceName = { UIDevice.currentDevice.name },
         shareText = ::iosShareText,
     ) { modifier -> IosMseVideo(mseHole, msePlayer, modifier) }
     IosPipHost.hole = mseHole
     IosPipHost.pip = graph.pip
     IosPipHost.player = player
     IosPipHost.mse = msePlayer
+    IosPipHost.transport = graph.transport
+    IosPipHost.liveLocked = graph.ymixLocked
     return graph
 }
