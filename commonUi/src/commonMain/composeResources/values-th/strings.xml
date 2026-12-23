@@ -1276,4 +1276,6 @@
     <string name="legacy_import_folders_title">เพิ่มโฟลเดอร์เพลงของคุณ</string>
     <string name="legacy_import_folders_desc">YMusic V3 เคยใช้เพลงจากโฟลเดอร์เหล่านี้ เพิ่มลงในคลังเพลงเพื่อดูเพลงเหล่านั้นที่นี่</string>
     <string name="legacy_import_confirm">นำเข้า</string>
+    <string name="menu_system_equalizer">อีควอไลเซอร์ระบบ</string>
+    <string name="system_equalizer_unavailable">ไม่พบอีควอไลเซอร์ระบบบนอุปกรณ์นี้</string>
 </resources>

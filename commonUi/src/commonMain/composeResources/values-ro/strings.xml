@@ -1382,4 +1382,6 @@
     <string name="legacy_import_folders_title">Adaugă dosarele tale cu muzică</string>
     <string name="legacy_import_folders_desc">YMusic V3 folosea muzică din aceste dosare. Adaugă-le în Bibliotecă pentru a vedea piesele aici.</string>
     <string name="legacy_import_confirm">Importă</string>
+    <string name="menu_system_equalizer">Egalizator de sistem</string>
+    <string name="system_equalizer_unavailable">Nu a fost găsit niciun egalizator de sistem pe acest dispozitiv.</string>
 </resources>

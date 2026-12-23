@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Gehitu zure musika-karpetak</string>
     <string name="legacy_import_folders_desc">YMusic V3-k karpeta hauetako musika erabiltzen zuen. Gehitu Liburutegira abesti horiek hemen ikusteko.</string>
     <string name="legacy_import_confirm">Inportatu</string>
+    <string name="menu_system_equalizer">Sistemako ekualizadorea</string>
+    <string name="system_equalizer_unavailable">Ez da sistemako ekualizadorerik aurkitu gailu honetan.</string>
 </resources>

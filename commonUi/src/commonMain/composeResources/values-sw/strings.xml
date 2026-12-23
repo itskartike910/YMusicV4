@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Ongeza folda zako za muziki</string>
     <string name="legacy_import_folders_desc">YMusic V3 ilitumia muziki kutoka folda hizi. Ziongeze kwenye Maktaba ili uone nyimbo hizo hapa.</string>
     <string name="legacy_import_confirm">Leta</string>
+    <string name="menu_system_equalizer">Kisawazishi cha mfumo</string>
+    <string name="system_equalizer_unavailable">Hakuna kisawazishi cha mfumo kilichopatikana kwenye kifaa hiki.</string>
 </resources>

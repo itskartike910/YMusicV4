@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Lisa oma muusikakaustad</string>
     <string name="legacy_import_folders_desc">YMusic V3 kasutas muusikat nendest kaustadest. Lisa need Kogusse, et neid lugusid siin näha.</string>
     <string name="legacy_import_confirm">Impordi</string>
+    <string name="menu_system_equalizer">Süsteemi ekvalaiser</string>
+    <string name="system_equalizer_unavailable">Selles seadmes ei leitud süsteemi ekvalaiserit.</string>
 </resources>

@@ -1673,4 +1673,6 @@
     <string name="legacy_import_folders_title">أضف مجلدات الموسيقى</string>
     <string name="legacy_import_folders_desc">استخدم YMusic V3 موسيقى من هذه المجلدات. أضفها إلى المكتبة لتظهر تلك الأغاني هنا.</string>
     <string name="legacy_import_confirm">استيراد</string>
+    <string name="menu_system_equalizer">معادل الصوت للنظام</string>
+    <string name="system_equalizer_unavailable">لم يتم العثور على معادل صوت للنظام على هذا الجهاز.</string>
 </resources>

@@ -1382,4 +1382,6 @@
     <string name="legacy_import_folders_title">Añade tus carpetas de música</string>
     <string name="legacy_import_folders_desc">YMusic V3 usaba música de estas carpetas. Añádelas a tu Biblioteca para ver aquí esas canciones.</string>
     <string name="legacy_import_confirm">Importar</string>
+    <string name="menu_system_equalizer">Ecualizador del sistema</string>
+    <string name="system_equalizer_unavailable">No se encontró ningún ecualizador del sistema en este dispositivo.</string>
 </resources>

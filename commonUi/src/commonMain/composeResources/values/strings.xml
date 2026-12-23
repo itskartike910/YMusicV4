@@ -1643,4 +1643,6 @@
     <string name="legacy_import_folders_title">Add your music folders</string>
     <string name="legacy_import_folders_desc">YMusic V3 used music from these folders. Add them to your Library to see those songs here.</string>
     <string name="legacy_import_confirm">Import</string>
+    <string name="menu_system_equalizer">System equalizer</string>
+    <string name="system_equalizer_unavailable">No system equalizer found on this device.</string>
 </resources>

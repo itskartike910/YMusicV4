@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Füge deine Musikordner hinzu</string>
     <string name="legacy_import_folders_desc">YMusic V3 hat Musik aus diesen Ordnern verwendet. Füge sie zu deiner Mediathek hinzu, um die Titel hier zu sehen.</string>
     <string name="legacy_import_confirm">Importieren</string>
+    <string name="menu_system_equalizer">System-Equalizer</string>
+    <string name="system_equalizer_unavailable">Auf diesem Gerät wurde kein System-Equalizer gefunden.</string>
 </resources>

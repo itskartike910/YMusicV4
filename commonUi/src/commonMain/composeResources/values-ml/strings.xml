@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">നിങ്ങളുടെ സംഗീത ഫോൾഡറുകൾ ചേർക്കുക</string>
     <string name="legacy_import_folders_desc">YMusic V3 ഈ ഫോൾഡറുകളിലെ സംഗീതം ഉപയോഗിച്ചിരുന്നു. ആ പാട്ടുകൾ ഇവിടെ കാണാൻ അവ ലൈബ്രറിയിൽ ചേർക്കുക.</string>
     <string name="legacy_import_confirm">ഇംപോർട്ട് ചെയ്യുക</string>
+    <string name="menu_system_equalizer">സിസ്റ്റം ഇക്വലൈസർ</string>
+    <string name="system_equalizer_unavailable">ഈ ഉപകരണത്തിൽ സിസ്റ്റം ഇക്വലൈസർ കണ്ടെത്താനായില്ല.</string>
 </resources>

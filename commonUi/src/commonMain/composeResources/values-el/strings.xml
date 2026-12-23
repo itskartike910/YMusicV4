@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Προσθέστε τους φακέλους μουσικής σας</string>
     <string name="legacy_import_folders_desc">Το YMusic V3 χρησιμοποιούσε μουσική από αυτούς τους φακέλους. Προσθέστε τους στη Βιβλιοθήκη για να βλέπετε εδώ αυτά τα τραγούδια.</string>
     <string name="legacy_import_confirm">Εισαγωγή</string>
+    <string name="menu_system_equalizer">Ισοσταθμιστής συστήματος</string>
+    <string name="system_equalizer_unavailable">Δεν βρέθηκε ισοσταθμιστής συστήματος σε αυτήν τη συσκευή.</string>
 </resources>

@@ -1276,4 +1276,6 @@
     <string name="legacy_import_folders_title">音楽フォルダを追加</string>
     <string name="legacy_import_folders_desc">YMusic V3 はこれらのフォルダの音楽を使用していました。ライブラリに追加すると、それらの曲がここに表示されます。</string>
     <string name="legacy_import_confirm">インポート</string>
+    <string name="menu_system_equalizer">システムイコライザー</string>
+    <string name="system_equalizer_unavailable">このデバイスにシステムイコライザーが見つかりません。</string>
 </resources>

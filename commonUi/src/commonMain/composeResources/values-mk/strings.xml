@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Додајте ги вашите папки со музика</string>
     <string name="legacy_import_folders_desc">YMusic V3 користеше музика од овие папки. Додајте ги во Библиотеката за да ги гледате тие песни тука.</string>
     <string name="legacy_import_confirm">Увези</string>
+    <string name="menu_system_equalizer">Системски еквилајзер</string>
+    <string name="system_equalizer_unavailable">На овој уред не е пронајден системски еквилајзер.</string>
 </resources>

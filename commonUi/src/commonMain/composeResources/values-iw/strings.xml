@@ -1382,4 +1382,6 @@
     <string name="legacy_import_folders_title">הוסיפו את תיקיות המוזיקה שלכם</string>
     <string name="legacy_import_folders_desc">YMusic V3 השתמש במוזיקה מהתיקיות האלה. הוסיפו אותן לספרייה כדי לראות כאן את השירים.</string>
     <string name="legacy_import_confirm">ייבוא</string>
+    <string name="menu_system_equalizer">אקולייזר מערכת</string>
+    <string name="system_equalizer_unavailable">לא נמצא אקולייזר מערכת במכשיר זה.</string>
 </resources>

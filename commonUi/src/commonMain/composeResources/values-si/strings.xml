@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">ඔබේ සංගීත ෆෝල්ඩර එක් කරන්න</string>
     <string name="legacy_import_folders_desc">YMusic V3 මෙම ෆෝල්ඩරවල සංගීතය භාවිත කළේය. එම ගීත මෙහි දැකීමට ඒවා පුස්තකාලයට එක් කරන්න.</string>
     <string name="legacy_import_confirm">ආයාත කරන්න</string>
+    <string name="menu_system_equalizer">පද්ධති සමකරනය</string>
+    <string name="system_equalizer_unavailable">මෙම උපාංගයේ පද්ධති සමකරනයක් හමු නොවීය.</string>
 </resources>

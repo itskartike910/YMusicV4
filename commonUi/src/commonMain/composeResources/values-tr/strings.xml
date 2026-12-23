@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Müzik klasörlerinizi ekleyin</string>
     <string name="legacy_import_folders_desc">YMusic V3 bu klasörlerdeki müzikleri kullanıyordu. O şarkıları burada görmek için klasörleri Kitaplığa ekleyin.</string>
     <string name="legacy_import_confirm">İçe aktar</string>
+    <string name="menu_system_equalizer">Sistem ekolayzeri</string>
+    <string name="system_equalizer_unavailable">Bu cihazda sistem ekolayzeri bulunamadı.</string>
 </resources>

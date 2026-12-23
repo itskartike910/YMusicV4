@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">پوشه‌های موسیقی خود را اضافه کنید</string>
     <string name="legacy_import_folders_desc">YMusic V3 از موسیقی این پوشه‌ها استفاده می‌کرد. برای دیدن آن آهنگ‌ها در اینجا، پوشه‌ها را به کتابخانه اضافه کنید.</string>
     <string name="legacy_import_confirm">وارد کردن</string>
+    <string name="menu_system_equalizer">اکولایزر سیستم</string>
+    <string name="system_equalizer_unavailable">اکولایزر سیستم در این دستگاه پیدا نشد.</string>
 </resources>

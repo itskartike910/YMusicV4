@@ -1435,4 +1435,6 @@
     <string name="legacy_import_folders_title">Přidejte složky s hudbou</string>
     <string name="legacy_import_folders_desc">YMusic V3 používal hudbu z těchto složek. Přidejte je do Knihovny, aby se skladby zobrazily tady.</string>
     <string name="legacy_import_confirm">Importovat</string>
+    <string name="menu_system_equalizer">Systémový ekvalizér</string>
+    <string name="system_equalizer_unavailable">V tomto zařízení nebyl nalezen žádný systémový ekvalizér.</string>
 </resources>

@@ -81,6 +81,7 @@ import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
@@ -216,6 +217,7 @@ import io.ymusic.ui.resources.menu_reload_player
 import io.ymusic.ui.resources.menu_search_lyrics
 import io.ymusic.ui.resources.menu_speed_pitch
 import io.ymusic.ui.resources.menu_start_radio
+import io.ymusic.ui.resources.menu_system_equalizer
 import io.ymusic.ui.resources.play_again_track_of
 import io.ymusic.ui.resources.playback_add_folder_again
 import io.ymusic.ui.resources.playback_botguard_failed
@@ -241,6 +243,7 @@ import io.ymusic.ui.resources.signin_button
 import io.ymusic.ui.resources.sound_eq
 import io.ymusic.ui.resources.sponsor_block_excluded
 import io.ymusic.ui.resources.sponsor_block_included
+import io.ymusic.ui.resources.system_equalizer_unavailable
 import io.ymusic.ui.resources.up_next
 import io.ymusic.ui.resources.video_quality_auto
 import io.ymusic.ui.resources.ymix_cant_play_here
@@ -2102,6 +2105,8 @@ private fun PlayerMoreMenu(coordinator: PlaybackCoordinator) {
     val shareYoutube = LocalShareYoutube.current
     val snackbar = LocalSnackbar.current
     val noVideos = stringResource(Res.string.yt_playlist_queue_empty)
+    val noSystemEq = stringResource(Res.string.system_equalizer_unavailable)
+    val openSystemEq = coordinator.graph.openSystemEqualizer
     val stationCreator = LocalStationCreator.current
     val scope = rememberCoroutineScope()
     var tracksOpen by remember { mutableStateOf(false) }
@@ -2172,6 +2177,19 @@ private fun PlayerMoreMenu(coordinator: PlaybackCoordinator) {
                 ) {
                     eqOpen = true
                     open = false
+                }
+            }
+            if (openSystemEq != null) {
+                MoreMenuItem(
+                    Icons.Outlined.Tune,
+                    stringResource(Res.string.menu_system_equalizer),
+                ) {
+                    open = false
+                    if (openSystemEq()) {
+                        scope.launch { coordinator.graph.settings.put(AppSettings.systemAudioEffects, true) }
+                    } else {
+                        snackbar(noSystemEq)
+                    }
                 }
             }
             if (audioTracks.tracks.size > 1) {

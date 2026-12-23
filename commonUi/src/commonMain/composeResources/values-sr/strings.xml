@@ -1382,4 +1382,6 @@
     <string name="legacy_import_folders_title">Додајте своје фасцикле са музиком</string>
     <string name="legacy_import_folders_desc">YMusic V3 је користио музику из ових фасцикли. Додајте их у Библиотеку да бисте те песме видели овде.</string>
     <string name="legacy_import_confirm">Увези</string>
+    <string name="menu_system_equalizer">Системски еквилајзер</string>
+    <string name="system_equalizer_unavailable">На овом уређају није пронађен системски еквилајзер.</string>
 </resources>

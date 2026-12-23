@@ -1382,4 +1382,6 @@
     <string name="legacy_import_folders_title">Dodajte svoje mape s glazbom</string>
     <string name="legacy_import_folders_desc">YMusic V3 koristio je glazbu iz ovih mapa. Dodajte ih u Zbirku da biste te pjesme vidjeli ovdje.</string>
     <string name="legacy_import_confirm">Uvezi</string>
+    <string name="menu_system_equalizer">Sistemski ekvilizator</string>
+    <string name="system_equalizer_unavailable">Na ovom uređaju nije pronađen sistemski ekvilizator.</string>
 </resources>

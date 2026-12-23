@@ -1435,4 +1435,6 @@
     <string name="legacy_import_folders_title">Dodaj swoje foldery z muzyką</string>
     <string name="legacy_import_folders_desc">YMusic V3 korzystał z muzyki w tych folderach. Dodaj je do Biblioteki, aby zobaczyć te utwory tutaj.</string>
     <string name="legacy_import_confirm">Importuj</string>
+    <string name="menu_system_equalizer">Korektor systemowy</string>
+    <string name="system_equalizer_unavailable">Nie znaleziono korektora systemowego na tym urządzeniu.</string>
 </resources>

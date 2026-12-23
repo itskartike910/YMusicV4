@@ -1435,4 +1435,6 @@
     <string name="legacy_import_folders_title">Добавьте папки с музыкой</string>
     <string name="legacy_import_folders_desc">YMusic V3 использовал музыку из этих папок. Добавьте их в Библиотеку, чтобы видеть эти треки здесь.</string>
     <string name="legacy_import_confirm">Импортировать</string>
+    <string name="menu_system_equalizer">Системный эквалайзер</string>
+    <string name="system_equalizer_unavailable">На этом устройстве не найден системный эквалайзер.</string>
 </resources>

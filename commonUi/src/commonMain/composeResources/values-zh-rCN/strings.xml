@@ -1276,4 +1276,6 @@
     <string name="legacy_import_folders_title">添加您的音乐文件夹</string>
     <string name="legacy_import_folders_desc">YMusic V3 使用过这些文件夹中的音乐。将它们添加到音乐库，即可在此查看这些歌曲。</string>
     <string name="legacy_import_confirm">导入</string>
+    <string name="menu_system_equalizer">系统均衡器</string>
+    <string name="system_equalizer_unavailable">未在此设备上找到系统均衡器。</string>
 </resources>

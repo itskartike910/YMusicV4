@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">ನಿಮ್ಮ ಸಂಗೀತ ಫೋಲ್ಡರ್‌ಗಳನ್ನು ಸೇರಿಸಿ</string>
     <string name="legacy_import_folders_desc">YMusic V3 ಈ ಫೋಲ್ಡರ್‌ಗಳ ಸಂಗೀತವನ್ನು ಬಳಸುತ್ತಿತ್ತು. ಆ ಹಾಡುಗಳನ್ನು ಇಲ್ಲಿ ನೋಡಲು ಅವುಗಳನ್ನು ಲೈಬ್ರರಿಗೆ ಸೇರಿಸಿ.</string>
     <string name="legacy_import_confirm">ಆಮದು ಮಾಡಿ</string>
+    <string name="menu_system_equalizer">ಸಿಸ್ಟಮ್ ಈಕ್ವಲೈಜರ್</string>
+    <string name="system_equalizer_unavailable">ಈ ಸಾಧನದಲ್ಲಿ ಯಾವುದೇ ಸಿಸ್ಟಮ್ ಈಕ್ವಲೈಜರ್ ಕಂಡುಬಂದಿಲ್ಲ.</string>
 </resources>

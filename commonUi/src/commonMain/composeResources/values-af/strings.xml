@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Voeg jou musiekvouers by</string>
     <string name="legacy_import_folders_desc">YMusic V3 het musiek uit hierdie vouers gebruik. Voeg hulle by jou Biblioteek om daardie liedjies hier te sien.</string>
     <string name="legacy_import_confirm">Voer in</string>
+    <string name="menu_system_equalizer">Stelsel-gelykmaker</string>
+    <string name="system_equalizer_unavailable">Geen stelsel-gelykmaker op hierdie toestel gevind nie.</string>
 </resources>

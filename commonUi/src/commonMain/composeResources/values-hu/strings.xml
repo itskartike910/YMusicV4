@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Add hozzá a zenei mappáidat</string>
     <string name="legacy_import_folders_desc">A YMusic V3 ezekből a mappákból használt zenét. Add hozzá őket a Könyvtárhoz, hogy itt is lásd a számokat.</string>
     <string name="legacy_import_confirm">Importálás</string>
+    <string name="menu_system_equalizer">Rendszer-hangszínszabályzó</string>
+    <string name="system_equalizer_unavailable">Nem található rendszer-hangszínszabályzó ezen az eszközön.</string>
 </resources>

@@ -1276,4 +1276,6 @@
     <string name="legacy_import_folders_title">新增您的音樂資料夾</string>
     <string name="legacy_import_folders_desc">YMusic V3 使用過這些資料夾中的音樂。將它們加入音樂庫，即可在此查看這些歌曲。</string>
     <string name="legacy_import_confirm">匯入</string>
+    <string name="menu_system_equalizer">系統等化器</string>
+    <string name="system_equalizer_unavailable">在此裝置上找不到系統等化器。</string>
 </resources>

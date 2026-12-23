@@ -1276,4 +1276,6 @@
     <string name="legacy_import_folders_title">Tambahkan folder musik Anda</string>
     <string name="legacy_import_folders_desc">YMusic V3 menggunakan musik dari folder ini. Tambahkan ke Perpustakaan untuk melihat lagu-lagu itu di sini.</string>
     <string name="legacy_import_confirm">Impor</string>
+    <string name="menu_system_equalizer">Ekualiser sistem</string>
+    <string name="system_equalizer_unavailable">Tidak ada ekualiser sistem yang ditemukan di perangkat ini.</string>
 </resources>

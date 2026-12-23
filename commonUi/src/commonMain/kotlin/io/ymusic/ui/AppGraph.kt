@@ -270,6 +270,8 @@ class AppGraph(
     val windowResizing: MutableStateFlow<Boolean> = MutableStateFlow(false),
     /** The shell honors [io.ymusic.settings.AppSettings.systemAudioEffects] (Android); false hides the setting. */
     val systemAudioEffects: Boolean = false,
+    /** Opens the device's inbuilt equalizer UI (Android); null hides the player menu item. Returns false if unavailable. */
+    val openSystemEqualizer: (() -> Boolean)? = null,
     /** This device's system volume, for the devices that control it ([RemotePlay]); null where they can't set it. */
     val remoteDeviceVolume: io.ymusic.remoteplay.RemoteDeviceVolumeHost? = null,
     /** The shell honors [io.ymusic.settings.AppSettings.audioFocus] (Android); false hides the setting. */

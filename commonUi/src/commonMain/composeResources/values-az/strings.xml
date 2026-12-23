@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Musiqi qovluqlarınızı əlavə edin</string>
     <string name="legacy_import_folders_desc">YMusic V3 bu qovluqlardakı musiqidən istifadə edib. Həmin mahnıları burada görmək üçün qovluqları Kitabxanaya əlavə edin.</string>
     <string name="legacy_import_confirm">İdxal et</string>
+    <string name="menu_system_equalizer">Sistem ekvalayzeri</string>
+    <string name="system_equalizer_unavailable">Bu cihazda sistem ekvalayzeri tapılmadı.</string>
 </resources>

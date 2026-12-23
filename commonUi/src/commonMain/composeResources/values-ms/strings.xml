@@ -1276,4 +1276,6 @@
     <string name="legacy_import_folders_title">Tambah folder muzik anda</string>
     <string name="legacy_import_folders_desc">YMusic V3 menggunakan muzik daripada folder ini. Tambahkannya pada Pustaka untuk melihat lagu itu di sini.</string>
     <string name="legacy_import_confirm">Import</string>
+    <string name="menu_system_equalizer">Penyama sistem</string>
+    <string name="system_equalizer_unavailable">Tiada penyama sistem ditemui pada peranti ini.</string>
 </resources>

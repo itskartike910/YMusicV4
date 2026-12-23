@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Ku dar galalkaaga muusigga</string>
     <string name="legacy_import_folders_desc">YMusic V3 waxay isticmaali jirtay muusigga galalkan. Ku dar Gudaha si aad heesahaas halkan ugu aragto.</string>
     <string name="legacy_import_confirm">Soo deji</string>
+    <string name="menu_system_equalizer">Isle\'egta nidaamka</string>
+    <string name="system_equalizer_unavailable">Qalabkan lagama helin isle\'egta nidaamka.</string>
 </resources>

@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Idagdag ang iyong mga folder ng musika</string>
     <string name="legacy_import_folders_desc">Gumamit ang YMusic V3 ng musika mula sa mga folder na ito. Idagdag ang mga ito sa iyong Library para makita rito ang mga kantang iyon.</string>
     <string name="legacy_import_confirm">I-import</string>
+    <string name="menu_system_equalizer">Equalizer ng system</string>
+    <string name="system_equalizer_unavailable">Walang nahanap na equalizer ng system sa device na ito.</string>
 </resources>

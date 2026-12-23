@@ -1397,4 +1397,6 @@
     <string name="legacy_import_folders_title">Thêm các thư mục nhạc của bạn</string>
     <string name="legacy_import_folders_desc">YMusic V3 từng dùng nhạc trong các thư mục này. Thêm chúng vào Thư viện để thấy những bài hát đó ở đây.</string>
     <string name="legacy_import_confirm">Nhập</string>
+    <string name="menu_system_equalizer">Bộ chỉnh âm hệ thống</string>
+    <string name="system_equalizer_unavailable">Không tìm thấy bộ chỉnh âm hệ thống trên thiết bị này.</string>
 </resources>

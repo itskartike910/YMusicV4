@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">உங்கள் இசைக் கோப்புறைகளைச் சேர்க்கவும்</string>
     <string name="legacy_import_folders_desc">YMusic V3 இந்தக் கோப்புறைகளிலுள்ள இசையைப் பயன்படுத்தியது. அந்தப் பாடல்களை இங்கே காண, அவற்றை லைப்ரரியில் சேர்க்கவும்.</string>
     <string name="legacy_import_confirm">இறக்குமதி செய்</string>
+    <string name="menu_system_equalizer">கணினி சமநிலைப்படுத்தி</string>
+    <string name="system_equalizer_unavailable">இந்தச் சாதனத்தில் கணினி சமநிலைப்படுத்தி இல்லை.</string>
 </resources>

@@ -1329,4 +1329,6 @@
     <string name="legacy_import_folders_title">Ավելացրեք ձեր երաժշտության թղթապանակները</string>
     <string name="legacy_import_folders_desc">YMusic V3-ն օգտագործել է այս թղթապանակների երաժշտությունը։ Ավելացրեք դրանք Գրադարան, որպեսզի այդ երգերը երևան այստեղ։</string>
     <string name="legacy_import_confirm">Ներմուծել</string>
+    <string name="menu_system_equalizer">Համակարգային հավասարիչ</string>
+    <string name="system_equalizer_unavailable">Այս սարքում համակարգային հավասարիչ չի գտնվել։</string>
 </resources>
